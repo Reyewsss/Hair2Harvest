@@ -29,10 +29,10 @@ export type LoginResult = { otpRequired: true; email: string } | { otpRequired?:
 
 export const authApi = {
   me: () => api<{ user: AuthUser }>("/auth/me"),
-  login: (email: string, password: string, rememberMe: boolean) =>
-    api<LoginResult>("/auth/login", { body: { email, password, rememberMe } }),
-  verifyLoginOtp: (email: string, code: string, rememberMe: boolean) =>
-    api<{ user: AuthUser }>("/auth/verify-otp", { body: { email, code, purpose: "login", rememberMe } }),
+  login: (email: string, password: string) =>
+    api<LoginResult>("/auth/login", { body: { email, password } }),
+  verifyLoginOtp: (email: string, code: string) =>
+    api<{ user: AuthUser }>("/auth/verify-otp", { body: { email, code, purpose: "login" } }),
   verifyResetOtp: (email: string, code: string) =>
     api<{ resetToken: string }>("/auth/verify-otp", { body: { email, code, purpose: "reset" } }),
   resendOtp: (email: string, purpose: OtpPurpose) => api<{ message: string }>("/auth/resend-otp", { body: { email, purpose } }),

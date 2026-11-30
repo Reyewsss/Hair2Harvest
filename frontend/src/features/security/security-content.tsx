@@ -46,7 +46,6 @@ const sections: { title: string; description: string; rows: Row[] }[] = [
     description: "Changes apply to people who sign in after you save.",
     rows: [
       { key: "sessionHours", label: "Normal session length", hint: "Signed out after this, or when the browser closes.", unit: "hours" },
-      { key: "rememberMeDays", label: "\"Remember me\" length", hint: "Must be longer than a normal session.", unit: "days" },
     ],
   },
 ];

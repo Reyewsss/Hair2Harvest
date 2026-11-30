@@ -16,7 +16,6 @@ const LoginPage = () => {
   const [formData, setFormData] = useState({
     email: "",
     password: "",
-    rememberMe: false,
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -25,11 +24,8 @@ const LoginPage = () => {
   const [showPassword, setShowPassword] = useState(false);
 
   const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const { name, value, type, checked } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: type === "checkbox" ? checked : value,
-    }));
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
     if (error) setError("");
   };
 
@@ -41,14 +37,12 @@ const LoginPage = () => {
       const result = await login(
         formData.email.trim(),
         formData.password,
-        formData.rememberMe,
       );
       if (result.otpRequired) {
         navigate("/verify-otp", {
           state: {
             email: result.email,
             purpose: "login",
-            rememberMe: formData.rememberMe,
           },
         });
       } else {
@@ -133,19 +127,6 @@ const LoginPage = () => {
                 )}
               </button>
             </div>
-          </div>
-
-          <div className="flex justify-between items-center mb-5 text-[13px]">
-            <label className="flex items-center text-[#41431B] cursor-pointer hover:text-[#AEB784] transition-colors font-medium">
-              <input
-                type="checkbox"
-                name="rememberMe"
-                checked={formData.rememberMe}
-                onChange={handleChange}
-                className="w-[15px] h-[15px] mr-2 cursor-pointer accent-[#41431B]"
-              />
-              Remember me
-            </label>
           </div>
 
           {error && (

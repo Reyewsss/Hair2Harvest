@@ -28,8 +28,6 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: true, select: false },
     // Optional PH mobile number; used to text a staff member their pickup assignments.
     phone: { type: String, trim: true },
-    // Optional second address for pickup / collection reminders (falls back to the login email).
-    notifyEmail: { type: String, lowercase: true, trim: true },
     // Optional staff ID (private file reference; never sent to the browser as-is).
     idDocument: { type: String },
     role: { type: String, enum: ROLES, default: "staff", required: true },
@@ -76,7 +74,6 @@ userSchema.methods.toSafeJSON = function () {
     name: this.name,
     email: this.email,
     phone: this.phone ?? "",
-    notifyEmail: this.notifyEmail ?? "",
     hasIdDocument: Boolean(this.idDocument),
     role: this.role,
     isActive: this.isActive,

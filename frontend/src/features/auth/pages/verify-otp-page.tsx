@@ -14,7 +14,6 @@ const RESEND_SECONDS = 60;
 type LocationState = {
   email?: string;
   purpose?: OtpPurpose; // "login" for admin/staff sign-in, "reset" for a password reset
-  rememberMe?: boolean;
 } | null;
 
 const VerifyOtpPage = () => {
@@ -25,7 +24,6 @@ const VerifyOtpPage = () => {
   const state = location.state as LocationState;
   const email = state?.email ?? "";
   const purpose = state?.purpose;
-  const rememberMe = state?.rememberMe ?? false;
 
   const [otp, setOtp] = useState("");
   const [error, setError] = useState("");
@@ -49,7 +47,7 @@ const VerifyOtpPage = () => {
     setBusy(true);
     try {
       if (purpose === "login") {
-        await verifyLoginOtp(email, otp, rememberMe); // sets the session
+        await verifyLoginOtp(email, otp); // sets the session
         navigate("/dashboard", { replace: true });
       } else {
         const { resetToken } = await authApi.verifyResetOtp(email, otp);

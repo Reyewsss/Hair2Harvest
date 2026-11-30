@@ -18,13 +18,8 @@ interface AuthContextValue {
   login: (
     email: string,
     password: string,
-    rememberMe: boolean,
   ) => Promise<{ otpRequired: boolean; email: string }>;
-  verifyLoginOtp: (
-    email: string,
-    code: string,
-    rememberMe: boolean,
-  ) => Promise<void>;
+  verifyLoginOtp: (email: string, code: string) => Promise<void>;
   logout: () => Promise<void>;
   /** Replace the signed-in user after a profile edit, so the sidebar etc. update. */
   updateUser: (user: AuthUser) => void;
@@ -55,9 +50,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback<AuthContextValue["login"]>(
-    async (email, password, rememberMe) => {
+    async (email, password) => {
       clearApiCache();
-      const result = await authApi.login(email, password, rememberMe);
+      const result = await authApi.login(email, password);
       if ("user" in result) {
         setUser(result.user);
         return { otpRequired: false, email };
@@ -68,9 +63,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const verifyLoginOtp = useCallback<AuthContextValue["verifyLoginOtp"]>(
-    async (email, code, rememberMe) => {
+    async (email, code) => {
       clearApiCache();
-      const result = await authApi.verifyLoginOtp(email, code, rememberMe);
+      const result = await authApi.verifyLoginOtp(email, code);
       setUser(result.user);
     },
     [],

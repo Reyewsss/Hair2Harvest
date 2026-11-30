@@ -14,6 +14,7 @@ import { REGISTRATION_SOURCE, CONSENT_VERSION } from "../registration-source";
 import { Field, StatusBadge, fieldClass } from "./supplier-shared.tsx";
 import { makePin } from "./map-pin";
 import { geocodeStreet, PRECISION_LABEL, type GeocodeMatch } from "../geocode";
+import { isValidEmail } from "@/lib/email";
 
 // 👇 Must NOT start with 0 — the +63 prefix already covers the country code.
 const PH_LOCAL_DIGITS = /^[1-9]\d{9}$/;
@@ -169,9 +170,9 @@ export function SupplierForm({
     lastName: lastName.trim() ? "" : "Enter the last name.",
     // Optional, but if something is typed it has to look like an email.
     email:
-      !email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+      !email.trim() || isValidEmail(email)
         ? ""
-        : "Enter a valid email address, or leave it blank.",
+        : "Enter a valid email address (e.g. name@example.com), or leave it blank.",
     phone: PH_LOCAL_DIGITS.test(phoneLocal)
       ? ""
       : "Enter 10 digits after +63, starting with 1–9 (e.g. 917 123 4567).",

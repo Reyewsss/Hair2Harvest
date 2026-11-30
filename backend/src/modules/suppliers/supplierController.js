@@ -3,6 +3,7 @@ import Supplier from "./supplierModel.js";
 import { recordAudit } from "../audit/auditController.js";
 import { geocodeAddress } from "./utils/geocode.js";
 import { sendSms } from "./utils/sms.js";
+import { checkEmail } from "../auth/utils/emailCheck.js";
 import { saveConsentDocument, openConsentDocument, deleteConsentDocument } from "./uploadConfig.js";
 // 👇 NEW: registration welcome email
 import { sendMail } from "./mailConfig/email.js";
@@ -24,7 +25,6 @@ const findSupplier = (identifier) =>
 // pinManuallySet = "true". Only without one does the server geocode the street itself.
 // The map pin is optional. "noPin" = register/save the shop without any map location.
 const wantsNoPin = (body) => body.noPin === "true" || body.noPin === true;
-const EMAIL_FORMAT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function getManualPin(body) {
   const lat = parseFloat(body.lat);
@@ -147,8 +147,9 @@ export async function createSupplier(req, res) {
 
     // Email is optional, but if one is given it has to look like an email.
     const cleanEmail = String(email ?? "").trim().toLowerCase();
-    if (cleanEmail && !EMAIL_FORMAT.test(cleanEmail)) {
-      return res.status(400).json({ success: false, message: "Enter a valid email address, or leave it blank." });
+    const emailProblem = cleanEmail ? await checkEmail(cleanEmail) : null;
+    if (emailProblem) {
+      return res.status(400).json({ success: false, message: emailProblem });
     }
 
     if (!["admin", "self", "web"].includes(registrationSource)) {
@@ -273,8 +274,11 @@ export async function updateSupplier(req, res) {
 
     if (patch.email !== undefined) {
       patch.email = String(patch.email ?? "").trim().toLowerCase();
-      if (patch.email && !EMAIL_FORMAT.test(patch.email)) {
-        return res.status(400).json({ success: false, message: "Enter a valid email address, or leave it blank." });
+      // Only re-check when the address actually changed, so old records can still be saved.
+      const emailProblem =
+        patch.email && patch.email !== (supplier.email ?? "") ? await checkEmail(patch.email) : null;
+      if (emailProblem) {
+        return res.status(400).json({ success: false, message: emailProblem });
       }
       if (!patch.email) patch.email = undefined; // cleared: the email is optional
     }
@@ -385,11 +389,22 @@ export async function reviewSupplier(req, res) {
       });
     }
 
-    supplier.status = status;
-    supplier.remarks = remarks?.trim() || undefined;
-    supplier.reviewedAt = new Date();
-    supplier.reviewedBy = req.user?._id ?? req.userId;
-    await supplier.save();
+    // Write only the review fields. supplier.save() would re-validate the whole record, and shops
+    // that arrive from the website can be missing firstName/lastName, which blocked approval.
+    const cleanRemarks = remarks?.trim() || undefined;
+    await Supplier.updateOne(
+      { _id: supplier._id },
+      {
+        $set: {
+          status,
+          reviewedAt: new Date(),
+          reviewedBy: req.user?._id ?? req.userId,
+          ...(cleanRemarks ? { remarks: cleanRemarks } : {}),
+        },
+        ...(cleanRemarks ? {} : { $unset: { remarks: "" } }),
+      },
+    );
+    const reviewed = await findSupplier(String(supplier._id));
 
     await recordAudit({
       req,
@@ -400,7 +415,7 @@ export async function reviewSupplier(req, res) {
       remarks: remarks?.trim() || (status === "approved" ? "Approved" : "Rejected"),
     });
 
-    res.status(200).json({ success: true, supplier });
+    res.status(200).json({ success: true, supplier: reviewed });
   } catch (error) {
     console.error("Error reviewing supplier:", error);
     res.status(500).json({ success: false, message: error.message });

@@ -1,5 +1,21 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { ChevronLeft, ChevronRight, IdCard, Loader2, Plus, Search, Trash2, UserCheck, UserX } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  IdCard,
+  Loader2,
+  Plus,
+  Search,
+  Trash2,
+  UserCheck,
+  UserX,
+} from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { ActionButton } from "@/shared/ui/action-button";
 import {
@@ -25,6 +41,14 @@ import { ROLE_LABELS, type Role } from "@/features/auth/permissions";
 import { Drawer } from "@/features/suppliers/components/drawer"; // shared side drawer
 import { accountsApi, type Account } from "./accounts-api";
 import { AccountForm } from "./components/account-form";
+import { IdUpload } from "./components/id-upload";
+import {
+  PH_MOBILE,
+  PHONE_ERROR,
+  PhoneInput,
+  phoneLocalPart,
+  toFullPhone,
+} from "./components/phone-input";
 import { TableRowsSkeleton } from "@/shared/ui/page-skeleton";
 
 type RoleFilter = "all" | Role;
@@ -32,11 +56,17 @@ type Status = "active" | "pending" | "deactivated";
 
 const PAGE_SIZE = 8;
 
-/** Dialog for the optional contact details and ID: mobile (pickup SMS), reminder email, ID file. */
-function DetailsEditor({ account, onSaved }: { account: Account; onSaved: (a: Account) => void }) {
+/** Dialog for the optional contact details and ID: mobile (pickup SMS) and ID file. */
+function DetailsEditor({
+  account,
+  onSaved,
+}: {
+  account: Account;
+  onSaved: (a: Account) => void;
+}) {
   const [current, setCurrent] = useState(account);
-  const [phone, setPhone] = useState(account.phone ?? "");
-  const [notifyEmail, setNotifyEmail] = useState(account.notifyEmail ?? "");
+  const [phone, setPhone] = useState(phoneLocalPart(account.phone));
+  const [phoneError, setPhoneError] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -45,12 +75,15 @@ function DetailsEditor({ account, onSaved }: { account: Account; onSaved: (a: Ac
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
+    if (phone && !PH_MOBILE.test(phone)) return setPhoneError(PHONE_ERROR);
     setSaving(true);
     setError("");
     try {
       let next = current;
-      if (phone.trim() !== (current.phone ?? "") || notifyEmail.trim() !== (current.notifyEmail ?? "")) {
-        next = await accountsApi.update(current.id, { phone: phone.trim(), notifyEmail: notifyEmail.trim() });
+      if (phone !== phoneLocalPart(current.phone)) {
+        next = await accountsApi.update(current.id, {
+          phone: toFullPhone(phone),
+        });
       }
       if (file) next = await accountsApi.uploadId(current.id, file);
       onSaved(next);
@@ -75,55 +108,71 @@ function DetailsEditor({ account, onSaved }: { account: Account; onSaved: (a: Ac
     }
   };
 
-  const input =
-    "h-10 w-full rounded-lg border-none bg-secondary px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/30";
-
   return (
     <form className="space-y-4" onSubmit={save}>
       <p className="text-sm text-muted-foreground">
         Optional details for {current.name}. Leave a field blank to clear it.
       </p>
-      <label className="flex flex-col gap-1.5 text-sm font-medium">
+      <div className="flex flex-col gap-1.5 text-sm font-medium">
         Mobile number
-        <input type="tel" inputMode="tel" placeholder="09XX XXX XXXX" className={input} value={phone} onChange={(e) => setPhone(e.target.value)} />
-        <span className="text-xs font-normal text-muted-foreground">Pickup assignments are texted here.</span>
-      </label>
-      <label className="flex flex-col gap-1.5 text-sm font-medium">
-        Reminder email
-        <input
-          type="email"
-          placeholder={current.email}
-          className={input}
-          value={notifyEmail}
-          onChange={(e) => setNotifyEmail(e.target.value)}
+        <PhoneInput
+          value={phone}
+          onChange={(v) => {
+            setPhone(v);
+            setPhoneError("");
+          }}
+          invalid={Boolean(phoneError)}
         />
-        <span className="text-xs font-normal text-muted-foreground">Collection reminders go here. Blank uses the login email.</span>
-      </label>
+        {phoneError ? (
+          <span role="alert" className="text-xs font-normal text-destructive">
+            {phoneError}
+          </span>
+        ) : (
+          <span className="text-xs font-normal text-muted-foreground">
+            10 digits starting with 9. Pickup assignments are texted here.
+          </span>
+        )}
+      </div>
       <div className="flex flex-col gap-1.5 text-sm font-medium">
         ID document
         {current.hasIdDocument ? (
           <div className="flex items-center gap-2 text-sm font-normal">
-            <a href={accountsApi.idUrl(current.id)} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+            <a
+              href={accountsApi.idUrl(current.id)}
+              target="_blank"
+              rel="noreferrer"
+              className="text-primary hover:underline"
+            >
               View current ID
             </a>
-            <ActionButton icon={Trash2} label="Remove" tone="danger" loading={removing} disabled={busy} onClick={removeId} />
+            <ActionButton
+              icon={Trash2}
+              label="Remove"
+              tone="danger"
+              loading={removing}
+              disabled={busy}
+              onClick={removeId}
+            />
           </div>
         ) : (
-          <span className="text-xs font-normal text-muted-foreground">No ID on file.</span>
+          <span className="text-xs font-normal text-muted-foreground">
+            No ID on file.
+          </span>
         )}
-        <input
-          type="file"
-          accept="application/pdf,image/jpeg,image/png"
-          className="text-sm file:mr-3 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-sm file:font-medium"
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+        <IdUpload
+          file={file}
+          onChange={setFile}
+          hint={`${current.hasIdDocument ? "Choose a file to replace the current one. " : ""}PDF, JPG or PNG, up to 5 MB.`}
         />
-        <span className="text-xs font-normal text-muted-foreground">
-          {current.hasIdDocument ? "Choose a file to replace it. " : ""}PDF, JPG or PNG, up to 5 MB.
-        </span>
       </div>
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" disabled={busy} onClick={() => closeModal()}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={() => closeModal()}
+        >
           Cancel
         </Button>
         <Button type="submit" disabled={busy} className="gap-2">
@@ -233,11 +282,13 @@ export function AccountManagementContent() {
   };
 
   const changeRole = (a: Account, role: Role) =>
-    track(a.id, "role", () => run(async () => replace(await accountsApi.update(a.id, { role })), {
-      type: "updated",
-      title: "Role updated",
-      message: `${a.name} is now ${ROLE_LABELS[role]}. They were signed out.`,
-    }));
+    track(a.id, "role", () =>
+      run(async () => replace(await accountsApi.update(a.id, { role })), {
+        type: "updated",
+        title: "Role updated",
+        message: `${a.name} is now ${ROLE_LABELS[role]}. They were signed out.`,
+      }),
+    );
 
   const editDetails = (a: Account) =>
     openModal({
@@ -247,17 +298,19 @@ export function AccountManagementContent() {
     });
 
   const toggleActive = (a: Account) =>
-    track(a.id, "toggle", () => run(
-      async () =>
-        replace(await accountsApi.update(a.id, { isActive: !a.isActive })),
-      {
-        type: "updated",
-        title: a.isActive ? "Account deactivated" : "Account reactivated",
-        message: a.isActive
-          ? `${a.name} can no longer sign in.`
-          : `${a.name} can sign in again.`,
-      },
-    ));
+    track(a.id, "toggle", () =>
+      run(
+        async () =>
+          replace(await accountsApi.update(a.id, { isActive: !a.isActive })),
+        {
+          type: "updated",
+          title: a.isActive ? "Account deactivated" : "Account reactivated",
+          message: a.isActive
+            ? `${a.name} can no longer sign in.`
+            : `${a.name} can sign in again.`,
+        },
+      ),
+    );
 
   const remove = (a: Account) => {
     confirm({
@@ -267,18 +320,20 @@ export function AccountManagementContent() {
       cancelLabel: "Cancel",
       variant: "destructive",
       onConfirm: () =>
-        track(a.id, "delete", () => run(
-          async () => {
-            await accountsApi.remove(a.id);
-            setAccounts((list) => list.filter((x) => x.id !== a.id));
-            notifyAccountsChanged();
-          },
-          {
-            type: "deleted",
-            title: "Account deleted",
-            message: `${a.name} (${a.email}) was permanently removed.`,
-          },
-        )),
+        track(a.id, "delete", () =>
+          run(
+            async () => {
+              await accountsApi.remove(a.id);
+              setAccounts((list) => list.filter((x) => x.id !== a.id));
+              notifyAccountsChanged();
+            },
+            {
+              type: "deleted",
+              title: "Account deleted",
+              message: `${a.name} (${a.email}) was permanently removed.`,
+            },
+          ),
+        ),
     });
   };
 
@@ -319,10 +374,10 @@ export function AccountManagementContent() {
         </div>
         <Button
           type="button"
-          className="h-10 gap-1 px-3.5"
+          className="h-10 gap-2 px-3.5"
           onClick={() => setCreating(true)}
         >
-          <Plus className="size-5" />
+          <Plus className="size-4" />
           Add account
         </Button>
       </div>
@@ -369,14 +424,14 @@ export function AccountManagementContent() {
           </div>
         </div>
 
-        <Table className="min-w-215">
+        <Table className="min-w-240">
           <colgroup>
-            <col className="w-[28%]" />
-            <col className="w-[14%]" />
+            <col className="w-[24%]" />
+            <col className="w-[13%]" />
+            <col className="w-[10%]" />
             <col className="w-[12%]" />
-            <col className="w-[14%]" />
-            <col className="w-[14%]" />
-            <col className="w-[18%]" />
+            <col className="w-[12%]" />
+            <col className="w-[29%]" />
           </colgroup>
           <TableHeader>
             <TableRow>
@@ -424,7 +479,9 @@ export function AccountManagementContent() {
                             {a.email}
                           </p>
                           {a.phone ? (
-                            <p className="truncate text-xs text-muted-foreground">{a.phone}</p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {a.phone}
+                            </p>
                           ) : null}
                         </div>
                       </div>
@@ -450,12 +507,15 @@ export function AccountManagementContent() {
                           className="h-8 rounded-md bg-secondary px-2 text-sm outline-none disabled:opacity-50"
                         >
                           {(Object.keys(ROLE_LABELS) as Role[])
-                            .filter((r) => r !== "superadmin" || me?.role === "superadmin")
+                            .filter(
+                              (r) =>
+                                r !== "superadmin" || me?.role === "superadmin",
+                            )
                             .map((r) => (
-                            <option key={r} value={r}>
-                              {ROLE_LABELS[r]}
-                            </option>
-                          ))}
+                              <option key={r} value={r}>
+                                {ROLE_LABELS[r]}
+                              </option>
+                            ))}
                         </select>
                       )}
                     </TableCell>
@@ -479,7 +539,7 @@ export function AccountManagementContent() {
                       {isMe ? (
                         <span className="text-xs text-muted-foreground">-</span>
                       ) : (
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex flex-nowrap items-center gap-1">
                           <ActionButton
                             icon={IdCard}
                             label="Details"

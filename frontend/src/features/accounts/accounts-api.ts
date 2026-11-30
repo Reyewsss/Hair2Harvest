@@ -8,8 +8,6 @@ export interface Account {
   name: string;
   email: string;
   phone?: string;
-  /** Optional second address for pickup / collection reminders. */
-  notifyEmail?: string;
   /** True when a staff ID file is on record (the file itself is only served to account managers). */
   hasIdDocument?: boolean;
   role: Role;
@@ -23,7 +21,6 @@ export interface NewAccount {
   lastName: string;
   email: string;
   phone?: string;
-  notifyEmail?: string;
   role: Role;
   password: string;
 }
@@ -35,7 +32,7 @@ export const accountsApi = {
     api<{ account: Account }>("/accounts", { body: input }).then((r) => r.account),
   update: (
     id: string,
-    patch: Partial<Pick<Account, "firstName" | "lastName" | "name" | "role" | "isActive" | "phone" | "notifyEmail">> & {
+    patch: Partial<Pick<Account, "firstName" | "lastName" | "name" | "role" | "isActive" | "phone">> & {
       password?: string;
     },
   ) =>

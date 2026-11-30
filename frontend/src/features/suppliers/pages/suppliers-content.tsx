@@ -1,6 +1,15 @@
 import { API_BASE } from "@/lib/api";
 import { useMemo, useState } from "react";
-import { Check, FileText, Globe, Plus, Search, ShieldCheck, Trash2, X } from "lucide-react";
+import {
+  Check,
+  FileText,
+  Globe,
+  Plus,
+  Search,
+  ShieldCheck,
+  Trash2,
+  X,
+} from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import {
   InputGroup,
@@ -45,7 +54,11 @@ import {
 } from "@/lib/upload-validation";
 import { PageSkeleton } from "@/shared/ui/page-skeleton";
 import { formatDate } from "@/features/inventory/data/inventory-data";
-import { approveShop, missingInfo, rejectShop } from "../components/review-panel";
+import {
+  approveShop,
+  missingInfo,
+  rejectShop,
+} from "../components/review-panel";
 
 // Consent PDFs are private; the API streams them only to logged-in users.
 
@@ -58,7 +71,8 @@ const viewOptions: { value: View; label: string }[] = [
 ];
 
 export function SuppliersContent() {
-  const { suppliers, addSupplier, deleteSupplier, reviewSupplier, loading } = useSuppliers();
+  const { suppliers, addSupplier, deleteSupplier, reviewSupplier, loading } =
+    useSuppliers();
   const canEdit = useCan("suppliers:edit");
   const canApprove = useCan("suppliers:approve");
   const [search, setSearch] = useState("");
@@ -68,7 +82,11 @@ export function SuppliersContent() {
   const [submitting, setSubmitting] = useState(false);
   // shop id -> the action running on it ("approve" | "reject" | "delete"); drives the per-row spinner
   const [pending, setPending] = useState<Record<string, string>>({});
-  const track = async <T,>(id: string, action: string, fn: () => Promise<T>): Promise<T> => {
+  const track = async <T,>(
+    id: string,
+    action: string,
+    fn: () => Promise<T>,
+  ): Promise<T> => {
     setPending((m) => ({ ...m, [id]: action }));
     try {
       return await fn();
@@ -93,11 +111,18 @@ export function SuppliersContent() {
 
   // Three lists: enrolled partners, candidates waiting for review, and rejected shops.
   const enrolled = rows.filter((s) => s.status === "enrolled");
-  const candidates = rows.filter((s) => s.status !== "enrolled" && s.review !== "rejected");
-  const rejected = rows.filter((s) => s.status !== "enrolled" && s.review === "rejected");
+  const candidates = rows.filter(
+    (s) => s.status !== "enrolled" && s.review !== "rejected",
+  );
+  const rejected = rows.filter(
+    (s) => s.status !== "enrolled" && s.review === "rejected",
+  );
   const filtered = search.trim() !== "" || frequency !== "all";
-  const review = (s: Supplier) => (status: "approved" | "rejected", remarks?: string) =>
-    track(s.id, status === "approved" ? "approve" : "reject", () => reviewSupplier(s.id, status, remarks));
+  const review =
+    (s: Supplier) => (status: "approved" | "rejected", remarks?: string) =>
+      track(s.id, status === "approved" ? "approve" : "reject", () =>
+        reviewSupplier(s.id, status, remarks),
+      );
 
   const handleRegister = async (formData: FormData) => {
     const shopName = String(formData.get("shopName") ?? "").trim();
@@ -190,27 +215,27 @@ export function SuppliersContent() {
         "This will permanently remove the supplier and their consent document.",
       confirmLabel: "Delete",
       variant: "destructive",
-      onConfirm: () => track(id, "delete", async () => {
-        try {
-          await deleteSupplier(id);
-          showResult({
-            type: "deleted",
-            title: "Shop removed",
-            message: `${name} and its consent document were permanently removed.`,
-          });
-        } catch (error: any) {
-          showResult({
-            type: "error",
-            title: "Couldn't remove shop",
-            message: error?.message || "Please try again.",
-          });
-        }
-      }),
+      onConfirm: () =>
+        track(id, "delete", async () => {
+          try {
+            await deleteSupplier(id);
+            showResult({
+              type: "deleted",
+              title: "Shop removed",
+              message: `${name} and its consent document were permanently removed.`,
+            });
+          } catch (error: any) {
+            showResult({
+              type: "error",
+              title: "Couldn't remove shop",
+              message: error?.message || "Please try again.",
+            });
+          }
+        }),
     });
   };
 
-  if (loading)
-    return <PageSkeleton variant="table" />;
+  if (loading) return <PageSkeleton variant="table" />;
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 pt-8 pb-10 md:px-6">
@@ -224,10 +249,10 @@ export function SuppliersContent() {
         {canEdit && (
           <Button
             type="button"
-            className="h-12 gap-2 px-6 text-base"
+            className="h-10 gap-2 px-3.5"
             onClick={() => setRegistering(true)}
           >
-            <Plus className="size-5" />
+            <Plus className="size-4" />
             Register New Shop
           </Button>
         )}
@@ -268,148 +293,156 @@ export function SuppliersContent() {
           <SupplierPinMap suppliers={rows} />
         ) : (
           <>
-          <SectionHeading
-            title="Enrolled shops"
-            count={enrolled.length}
-            note="Approved partners. Pickups can be scheduled for these shops."
-          />
-          <Table className="min-w-215">
-            <colgroup>
-              <col className="w-[16%]" />
-              <col className="w-[12%]" />
-              <col className="w-[20%]" />
-              <col className="w-[14%]" />
-              <col className="w-[10%]" />
-              <col className="w-[10%]" />
-              <col className="w-[8%]" />
-              <col className="w-[10%]" />
-            </colgroup>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Shop</TableHead>
-                <TableHead>Owner</TableHead>
-                <TableHead>Address</TableHead>
-                <TableHead>Pickup schedule</TableHead>
-                <TableHead>Contact</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>File</TableHead>
-                <TableHead>Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {enrolled.length === 0 ? (
+            <SectionHeading
+              title="Enrolled shops"
+              count={enrolled.length}
+              note="Approved partners. Pickups can be scheduled for these shops."
+            />
+            <Table className="min-w-215">
+              <colgroup>
+                <col className="w-[16%]" />
+                <col className="w-[12%]" />
+                <col className="w-[20%]" />
+                <col className="w-[14%]" />
+                <col className="w-[10%]" />
+                <col className="w-[10%]" />
+                <col className="w-[8%]" />
+                <col className="w-[10%]" />
+              </colgroup>
+              <TableHeader>
                 <TableRow>
-                  <TableCell
-                    colSpan={8}
-                    className="py-10 text-center text-muted-foreground"
-                  >
-                    {filtered
-                      ? "No enrolled shops match your search or filters."
-                      : "No enrolled shops yet."}
-                  </TableCell>
+                  <TableHead>Shop</TableHead>
+                  <TableHead>Owner</TableHead>
+                  <TableHead>Address</TableHead>
+                  <TableHead>Pickup schedule</TableHead>
+                  <TableHead>Contact</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>File</TableHead>
+                  <TableHead>Actions</TableHead>
                 </TableRow>
-              ) : (
-                enrolled.map((s) => (
-                  <TableRow key={s.id}>
-                    <TableCell className="whitespace-normal">
-                      <SupplierLink
-                        href={`/suppliers/${s.id}`}
-                        className="block truncate font-medium hover:underline"
-                      >
-                        {s.shopName}
-                      </SupplierLink>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {s.id}
-                      </p>
-                    </TableCell>
-                    {/* 👇 Safely display name */}
-                    <TableCell>{displayName(s)}</TableCell>
-                    <TableCell className="whitespace-normal">
-                      <span className="line-clamp-2">
-                        {formatAddress(s) || "—"}
-                      </span>
-                    </TableCell>
-                    <TableCell className="whitespace-normal">
-                      <p>{frequencyLabel(s.frequency)}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {windowLabel(s)}
-                      </p>
-                    </TableCell>
-                    <TableCell className="tabular-nums text-muted-foreground">
-                      {s.phone}
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge status={s.status} review={s.review} />
-                    </TableCell>
-                    <TableCell>
-                      {s.consentDocument && canEdit ? (
-                        <a
-                          href={`${API_BASE}/suppliers/${encodeURIComponent(s.id)}/consent`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
-                        >
-                          <FileText className="size-5" /> View
-                        </a>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">
-                          None
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {canEdit && (
-                        <ActionButton
-                          icon={Trash2}
-                          label="Remove"
-                          tone="danger"
-                          loading={pending[s.id] === "delete"}
-                          disabled={Boolean(pending[s.id])}
-                          onClick={() => handleDelete(s.id, s.shopName)}
-                        />
-                      )}
+              </TableHeader>
+              <TableBody>
+                {enrolled.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={8}
+                      className="py-10 text-center text-muted-foreground"
+                    >
+                      {filtered
+                        ? "No enrolled shops match your search or filters."
+                        : "No enrolled shops yet."}
                     </TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+                ) : (
+                  enrolled.map((s) => (
+                    <TableRow key={s.id}>
+                      <TableCell className="whitespace-normal">
+                        <SupplierLink
+                          href={`/suppliers/${s.id}`}
+                          className="block truncate font-medium hover:underline"
+                        >
+                          {s.shopName}
+                        </SupplierLink>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {s.id}
+                        </p>
+                      </TableCell>
+                      {/* 👇 Safely display name */}
+                      <TableCell>{displayName(s)}</TableCell>
+                      <TableCell className="whitespace-normal">
+                        <span className="line-clamp-2">
+                          {formatAddress(s) || "—"}
+                        </span>
+                      </TableCell>
+                      <TableCell className="whitespace-normal">
+                        <p>{frequencyLabel(s.frequency)}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {windowLabel(s)}
+                        </p>
+                      </TableCell>
+                      <TableCell className="tabular-nums text-muted-foreground">
+                        {s.phone}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={s.status} review={s.review} />
+                      </TableCell>
+                      <TableCell>
+                        {s.consentDocument && canEdit ? (
+                          <a
+                            href={`${API_BASE}/suppliers/${encodeURIComponent(s.id)}/consent`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
+                          >
+                            <FileText className="size-5" /> View
+                          </a>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">
+                            None
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {canEdit && (
+                          <ActionButton
+                            icon={Trash2}
+                            label="Remove"
+                            tone="danger"
+                            loading={pending[s.id] === "delete"}
+                            disabled={Boolean(pending[s.id])}
+                            onClick={() => handleDelete(s.id, s.shopName)}
+                          />
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
 
-          <SectionHeading
-            icon={<ShieldCheck className="size-5 text-primary" />}
-            title="Candidates"
-            count={candidates.length}
-            note="Waiting for an admin to check and approve before they are enrolled."
-          />
-          <ReviewTable
-            shops={candidates}
-            kind="candidate"
-            canApprove={canApprove}
-            canEdit={canEdit}
-            pending={pending}
-            onApprove={(s) => approveShop(s, review(s))}
-            onReject={(s) => rejectShop(s, review(s))}
-            onDelete={(s) => handleDelete(s.id, s.shopName)}
-            empty={filtered ? "No candidates match your search or filters." : "No shops waiting for approval."}
-          />
+            <SectionHeading
+              icon={<ShieldCheck className="size-5 text-primary" />}
+              title="Candidates"
+              count={candidates.length}
+              note="Waiting for an admin to check and approve before they are enrolled."
+            />
+            <ReviewTable
+              shops={candidates}
+              kind="candidate"
+              canApprove={canApprove}
+              canEdit={canEdit}
+              pending={pending}
+              onApprove={(s) => approveShop(s, review(s))}
+              onReject={(s) => rejectShop(s, review(s))}
+              onDelete={(s) => handleDelete(s.id, s.shopName)}
+              empty={
+                filtered
+                  ? "No candidates match your search or filters."
+                  : "No shops waiting for approval."
+              }
+            />
 
-          <SectionHeading
-            icon={<X className="size-5 text-destructive" />}
-            title="Rejected"
-            count={rejected.length}
-            note="Turned down during review. They can still be approved later."
-          />
-          <ReviewTable
-            shops={rejected}
-            kind="rejected"
-            canApprove={canApprove}
-            canEdit={canEdit}
-            pending={pending}
-            onApprove={(s) => approveShop(s, review(s))}
-            onReject={(s) => rejectShop(s, review(s))}
-            onDelete={(s) => handleDelete(s.id, s.shopName)}
-            empty={filtered ? "No rejected shops match your search or filters." : "No rejected shops."}
-          />
+            <SectionHeading
+              icon={<X className="size-5 text-destructive" />}
+              title="Rejected"
+              count={rejected.length}
+              note="Turned down during review. They can still be approved later."
+            />
+            <ReviewTable
+              shops={rejected}
+              kind="rejected"
+              canApprove={canApprove}
+              canEdit={canEdit}
+              pending={pending}
+              onApprove={(s) => approveShop(s, review(s))}
+              onReject={(s) => rejectShop(s, review(s))}
+              onDelete={(s) => handleDelete(s.id, s.shopName)}
+              empty={
+                filtered
+                  ? "No rejected shops match your search or filters."
+                  : "No rejected shops."
+              }
+            />
           </>
         )}
         <p className="text-sm text-muted-foreground">
@@ -462,7 +495,11 @@ function SectionHeading({
 }
 
 const sourceLabel = (s: Supplier) =>
-  s.registrationSource === "web" ? "Website" : s.registrationSource === "admin" ? "Admin" : "Self sign-up";
+  s.registrationSource === "web"
+    ? "Website"
+    : s.registrationSource === "admin"
+      ? "Admin"
+      : "Self sign-up";
 
 function ReviewTable({
   shops,
@@ -510,7 +547,10 @@ function ReviewTable({
       <TableBody>
         {shops.length === 0 ? (
           <TableRow>
-            <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
+            <TableCell
+              colSpan={7}
+              className="py-10 text-center text-muted-foreground"
+            >
               {empty}
             </TableCell>
           </TableRow>
@@ -528,27 +568,43 @@ function ReviewTable({
                   >
                     {s.shopName}
                   </SupplierLink>
-                  <p className="truncate text-xs text-muted-foreground">{s.id}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {s.id}
+                  </p>
                 </TableCell>
                 <TableCell>{displayName(s)}</TableCell>
                 <TableCell className="whitespace-normal">
-                  <span className="line-clamp-2">{formatAddress(s) || "—"}</span>
+                  <span className="line-clamp-2">
+                    {formatAddress(s) || "—"}
+                  </span>
                 </TableCell>
-                <TableCell className="tabular-nums text-muted-foreground">{s.phone || "—"}</TableCell>
+                <TableCell className="tabular-nums text-muted-foreground">
+                  {s.phone || "—"}
+                </TableCell>
                 <TableCell className="whitespace-normal">
-                  <p>{s.registeredAt ? formatDate(s.registeredAt.slice(0, 10)) : "—"}</p>
+                  <p>
+                    {s.registeredAt
+                      ? formatDate(s.registeredAt.slice(0, 10))
+                      : "—"}
+                  </p>
                   <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                    {s.registrationSource === "web" ? <Globe className="size-3" /> : null}
+                    {s.registrationSource === "web" ? (
+                      <Globe className="size-3" />
+                    ) : null}
                     {sourceLabel(s)}
                   </p>
                 </TableCell>
                 <TableCell className="whitespace-normal text-sm">
                   {kind === "rejected" ? (
-                    <span className="line-clamp-2 text-muted-foreground">{s.remarks || "—"}</span>
+                    <span className="line-clamp-2 text-muted-foreground">
+                      {s.remarks || "—"}
+                    </span>
                   ) : !reviewable ? (
                     <span className="text-muted-foreground">Needs consent</span>
                   ) : missing.length ? (
-                    <span className="text-amber-700 dark:text-amber-400">No {missing.join(", ")}</span>
+                    <span className="text-amber-700 dark:text-amber-400">
+                      No {missing.join(", ")}
+                    </span>
                   ) : (
                     <span className="text-success">Complete</span>
                   )}

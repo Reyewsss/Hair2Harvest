@@ -28,7 +28,7 @@ async function resolveStaffId(ref) {
 // Texts and emails the assigned staff member. Returns { sms, email } or null when nobody is assigned.
 async function tellStaff({ staffId, supplier, date, time, reason }) {
   if (!staffId) return null;
-  const staff = await User.findById(staffId).select("name firstName email notifyEmail phone isActive").lean();
+  const staff = await User.findById(staffId).select("name firstName email phone isActive").lean();
   if (!staff || staff.isActive === false) return null;
   return notifyAssignedStaff({ staff, supplier, date, time, reason });
 }

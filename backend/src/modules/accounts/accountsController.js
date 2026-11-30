@@ -1,7 +1,8 @@
 import mongoose from "mongoose";
 import { User } from "../auth/authModel.js";
 import { ADMIN_ROLES, ROLES } from "../auth/utils/permissions.js";
-import { EMAIL_RE, validatePassword } from "../auth/utils/passwordPolicy.js";
+import { validatePassword } from "../auth/utils/passwordPolicy.js";
+import { checkEmail } from "../auth/utils/emailCheck.js";
 import { recordAudit } from "../audit/auditController.js";
 import { toE164 } from "../suppliers/utils/sms.js";
 
@@ -54,17 +55,14 @@ export const createAccount = async (req, res) => {
   const { firstName, lastName } = splitName(req.body);
   const email = clean(req.body?.email).toLowerCase();
   const { role, password } = req.body ?? {};
-  const notifyEmail = clean(req.body?.notifyEmail).toLowerCase();
-  if (notifyEmail && !EMAIL_RE.test(notifyEmail)) {
-    return res.status(400).json({ message: "Enter a valid reminder email, or leave it blank." });
-  }
   const rawPhone = clean(req.body?.phone);
   const phone = rawPhone ? toE164(rawPhone) : "";
   if (rawPhone && !phone) return res.status(400).json({ message: "Enter a valid PH mobile number, or leave it blank." });
 
   if (!firstName) return res.status(400).json({ message: "Enter a first name." });
   if (!lastName) return res.status(400).json({ message: "Enter a last name." });
-  if (!EMAIL_RE.test(email)) return res.status(400).json({ message: "Enter a valid email address." });
+  const emailProblem = await checkEmail(email);
+  if (emailProblem) return res.status(400).json({ message: emailProblem });
   if (!ROLES.includes(role)) return res.status(400).json({ message: "Choose a role." });
   if (deniesSuper(req, role)) return res.status(403).json({ message: SUPER_ONLY });
   const problem = validatePassword(password);
@@ -79,7 +77,6 @@ export const createAccount = async (req, res) => {
     name: fullName(firstName, lastName),
     email,
     phone: phone || undefined,
-    notifyEmail: notifyEmail || undefined,
     role,
     password,
     createdBy: req.user.id,
@@ -126,17 +123,6 @@ export const updateAccount = async (req, res) => {
     user.firstName = firstName;
     user.lastName = lastName;
     user.name = next;
-  }
-
-  if (req.body?.notifyEmail !== undefined) {
-    const next = clean(req.body.notifyEmail).toLowerCase();
-    if (next && !EMAIL_RE.test(next)) {
-      return res.status(400).json({ message: "Enter a valid reminder email, or leave it blank." });
-    }
-    if (next !== (user.notifyEmail || "")) {
-      changes.push("reminder email updated");
-      user.notifyEmail = next || undefined;
-    }
   }
 
   if (req.body?.phone !== undefined) {

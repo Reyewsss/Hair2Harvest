@@ -15,22 +15,17 @@ const baseCookie = () => {
   };
 };
 
-const rememberDays = () => current().rememberMeDays;
-
 /**
- * Signs a session token and sets it as an httpOnly cookie.
- * remember = true  -> the cookie lasts 30 days ("Remember me").
- * remember = false -> a browser-session cookie (gone when the browser closes); the token itself lasts the "session hours" security setting.
+ * Signs a session token and sets it as an httpOnly browser-session cookie
+ * (gone when the browser closes); the token itself lasts the "session hours" security setting.
  */
-export function generateTokenAndSetCookie(res, user, remember = false) {
+export function generateTokenAndSetCookie(res, user) {
   const token = jwt.sign(
     { id: user.id, role: user.role, tv: user.tokenVersion, purpose: "session" },
     process.env.JWT_SECRET,
-    { expiresIn: remember ? `${rememberDays()}d` : `${sessionHours()}h` },
+    { expiresIn: `${sessionHours()}h` },
   );
-  const options = baseCookie();
-  if (remember) options.maxAge = rememberDays() * 24 * 3600 * 1000;
-  res.cookie(COOKIE_NAME, token, options);
+  res.cookie(COOKIE_NAME, token, baseCookie());
   return token;
 }
 

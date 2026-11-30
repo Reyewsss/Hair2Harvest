@@ -1,10 +1,8 @@
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
 import Audit from "../audit/auditModel.js";
 import { recordAudit } from "../audit/auditController.js";
-import { current } from "../security/securitySettings.js";
 import { validatePassword } from "./utils/passwordPolicy.js";
-import { COOKIE_NAME, generateTokenAndSetCookie } from "./utils/generateTokenAndSetCookie.js";
+import { generateTokenAndSetCookie } from "./utils/generateTokenAndSetCookie.js";
 
 // Self-service endpoints for the signed-in user (req.user comes from verifyToken).
 // Role, email and active status are deliberately not editable here; admins manage those.
@@ -40,17 +38,6 @@ export const updateProfile = async (req, res) => {
   res.json({ user: user.toSafeJSON() });
 };
 
-// A remember-me token lives for days; a normal one for SESSION_HOURS. Keep whichever the user chose.
-function sessionWasRemembered(req) {
-  try {
-    const { iat, exp } = jwt.decode(req.cookies?.[COOKIE_NAME]) ?? {};
-    const sessionSeconds = current().sessionHours * 3600;
-    return Boolean(iat && exp && exp - iat > sessionSeconds);
-  } catch {
-    return false;
-  }
-}
-
 /** POST /auth/change-password  { currentPassword, newPassword } */
 export const changePassword = async (req, res) => {
   const { currentPassword, newPassword } = req.body ?? {};
@@ -71,7 +58,7 @@ export const changePassword = async (req, res) => {
   user.password = newPassword;
   user.tokenVersion += 1; // signs out every other device...
   await user.save();
-  generateTokenAndSetCookie(res, user, sessionWasRemembered(req)); // ...but keeps this one signed in
+  generateTokenAndSetCookie(res, user); // ...but keeps this one signed in
 
   await recordAudit({
     req,

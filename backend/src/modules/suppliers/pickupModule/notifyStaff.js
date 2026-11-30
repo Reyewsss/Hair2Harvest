@@ -69,8 +69,7 @@ export async function notifyAssignedStaff(input) {
 
   // Email
   try {
-    // The optional reminder email wins over the login email.
-    const to = staff.notifyEmail || staff.email;
+    const to = staff.email;
     if (!to) {
       result.email.error = "No email on file for this staff member";
     } else if (!transporter) {

@@ -8,7 +8,8 @@
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
     "seed:admin": "node src/scripts/seedAdmin.js",
-    "fix:pins": "node src/scripts/fixSupplierPins.js"
+    "fix:pins": "node src/scripts/fixSupplierPins.js",
+    "fix:suppliers": "node src/scripts/fixSupplierFields.js"
   },
   "type": "module",
   "keywords": [],

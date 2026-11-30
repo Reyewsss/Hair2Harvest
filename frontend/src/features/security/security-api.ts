@@ -12,7 +12,6 @@ export interface SecuritySettings {
   otpResendSeconds: number;
   staffRequiresOtp: boolean;
   sessionHours: number;
-  rememberMeDays: number;
 }
 
 export type FieldInfo = { type: "int" | "bool"; min?: number; max?: number; default: number | boolean };

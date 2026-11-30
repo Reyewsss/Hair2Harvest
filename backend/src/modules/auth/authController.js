@@ -27,13 +27,13 @@ async function sendCode(user, purpose) {
 }
 
 // ✅ Successful login — logs the event, then issues the cookie.
-const finishLogin = async (req, res, user, remember) => {
+const finishLogin = async (req, res, user) => {
   user.lastLoginAt = new Date();
   user.failedAttempts = 0;
   user.lockUntil = undefined;
   user.failedLogins = [];
   await user.save();
-  generateTokenAndSetCookie(res, user, remember);
+  generateTokenAndSetCookie(res, user);
 
   await recordAudit({
     req,
@@ -168,7 +168,7 @@ export const login = async (req, res) => {
   }
 
   // Interns sign in directly
-  return finishLogin(req, res, user, req.body?.rememberMe === true);
+  return finishLogin(req, res, user);
 };
 
 /** POST /auth/verify-otp */
@@ -196,7 +196,7 @@ export const verifyOtp = async (req, res) => {
   }
 
   if (purpose === "login") {
-    return finishLogin(req, res, user, req.body?.rememberMe === true);
+    return finishLogin(req, res, user);
   }
   return res.json({ resetToken: signResetToken(user) });
 };

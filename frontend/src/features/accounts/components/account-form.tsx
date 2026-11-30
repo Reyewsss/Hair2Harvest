@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/button";
@@ -6,14 +6,40 @@ import { errorMessage } from "@/lib/api";
 import { useAuth } from "@/features/auth/context/auth-context";
 import { ROLE_LABELS, type Role } from "@/features/auth/permissions";
 import { accountsApi, type Account } from "../accounts-api";
+import { IdUpload } from "./id-upload";
+import { PH_MOBILE, PHONE_ERROR, PhoneInput, toFullPhone } from "./phone-input";
 
 const fieldClass =
-  "h-10 w-full rounded-lg border-none bg-secondary px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/30";
+  "h-10 w-full rounded-lg border-none bg-secondary px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/30 aria-invalid:ring-2 aria-invalid:ring-destructive/50";
 const rules = [
   (p: string) => p.length >= 8,
   (p: string) => /[a-z]/.test(p) && /[A-Z]/.test(p),
   (p: string) => /\d/.test(p),
 ];
+const EMAIL_FORMAT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+type Field = "firstName" | "lastName" | "email" | "phone" | "password" | "confirm";
+type Errors = Partial<Record<Field, string>>;
+
+/** The message shown right under an input. */
+function FieldError({ children }: { children?: ReactNode }) {
+  return children ? (
+    <span role="alert" className="text-xs font-normal text-destructive">
+      {children}
+    </span>
+  ) : null;
+}
+
+// Sends a server error to the field it is about (anything else stays a banner at the top).
+function fieldForServerError(message: string): Field | null {
+  const m = message.toLowerCase();
+  if (m.includes("first name")) return "firstName";
+  if (m.includes("last name")) return "lastName";
+  if (m.includes("email")) return "email";
+  if (m.includes("mobile") || m.includes("phone")) return "phone";
+  if (m.includes("password")) return "password";
+  return null;
+}
 
 export function AccountForm({
   onCreated,
@@ -26,38 +52,55 @@ export function AccountForm({
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [notifyEmail, setNotifyEmail] = useState("");
   const [idFile, setIdFile] = useState<File | null>(null);
   const { user: me } = useAuth();
   const [role, setRole] = useState<Role>("staff");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [error, setError] = useState("");
+  const [errors, setErrors] = useState<Errors>({});
+  const [formError, setFormError] = useState(""); // errors that belong to no single field
   const [busy, setBusy] = useState(false);
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
+  // Typing in a field clears that field's error.
+  const edit = (field: Field, set: (value: string) => void) => (value: string) => {
+    set(value);
+    if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }));
+  };
+
+  const showErrors = (next: Errors) => {
+    setErrors(next);
+    // Put the cursor in the first field that has a problem.
+    setTimeout(() => document.querySelector<HTMLElement>('form [aria-invalid="true"]')?.focus(), 0);
+  };
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!firstName.trim() || !lastName.trim() || !email.trim()) {
-      return setError("Enter a first name, last name and an email.");
-    }
+    setFormError("");
+
+    const next: Errors = {};
+    if (!firstName.trim()) next.firstName = "Enter a first name.";
+    if (!lastName.trim()) next.lastName = "Enter a last name.";
+    if (!email.trim()) next.email = "Enter an email address.";
+    else if (!EMAIL_FORMAT.test(email.trim())) next.email = "Enter a valid email address.";
+    if (phone && !PH_MOBILE.test(phone)) next.phone = PHONE_ERROR;
     if (!rules.every((rule) => rule(password))) {
-      return setError(
-        "Password needs 8+ characters, upper and lowercase letters, and a number.",
-      );
+      next.password = "Password needs 8+ characters, upper and lowercase letters, and a number.";
     }
-    if (password !== confirm) return setError("The passwords don't match.");
-    setError("");
+    if (!confirm) next.confirm = "Confirm the password.";
+    else if (password !== confirm) next.confirm = "The passwords don't match.";
+    if (Object.keys(next).length) return showErrors(next);
+
+    setErrors({});
     setBusy(true);
     try {
       let account = await accountsApi.create({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         email: email.trim(),
-        phone: phone.trim() || undefined,
-        notifyEmail: notifyEmail.trim() || undefined,
+        phone: toFullPhone(phone) || undefined,
         role,
         password,
       });
@@ -71,20 +114,23 @@ export function AccountForm({
       }
       onCreated(account);
     } catch (err) {
-      setError(errorMessage(err));
+      const message = errorMessage(err);
+      const field = fieldForServerError(message);
+      if (field) showErrors({ [field]: message });
+      else setFormError(message);
       setBusy(false);
     }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+    <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
       <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
-        {error ? (
+        {formError ? (
           <p
             role="alert"
             className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
           >
-            {error}
+            {formError}
           </p>
         ) : null}
 
@@ -94,65 +140,55 @@ export function AccountForm({
             <input
               autoFocus
               className={fieldClass}
+              aria-invalid={Boolean(errors.firstName)}
               value={firstName}
-              onChange={(e) => setFirstName(e.target.value)}
+              onChange={(e) => edit("firstName", setFirstName)(e.target.value)}
             />
+            <FieldError>{errors.firstName}</FieldError>
           </label>
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             Last name
             <input
               className={fieldClass}
+              aria-invalid={Boolean(errors.lastName)}
               value={lastName}
-              onChange={(e) => setLastName(e.target.value)}
+              onChange={(e) => edit("lastName", setLastName)(e.target.value)}
             />
+            <FieldError>{errors.lastName}</FieldError>
           </label>
         </div>
 
-        <label className="flex flex-col gap-1.5 text-sm font-medium">
+        <div className="flex flex-col gap-1.5 text-sm font-medium">
           Mobile number (optional)
-          <input
-            type="tel"
-            inputMode="tel"
-            className={fieldClass}
+          <PhoneInput
             value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="09XX XXX XXXX"
+            onChange={edit("phone", setPhone)}
+            invalid={Boolean(errors.phone)}
           />
-          <span className="text-xs font-normal text-muted-foreground">
-            Used to text this person their pickup assignments.
-          </span>
-        </label>
+          {errors.phone ? (
+            <FieldError>{errors.phone}</FieldError>
+          ) : (
+            <span className="text-xs font-normal text-muted-foreground">
+              10 digits starting with 9. Used to text this person their pickup assignments.
+            </span>
+          )}
+        </div>
 
-        <label className="flex flex-col gap-1.5 text-sm font-medium">
-          Reminder email (optional)
-          <input
-            type="email"
-            className={fieldClass}
-            value={notifyEmail}
-            onChange={(e) => setNotifyEmail(e.target.value)}
-            placeholder="Where collection reminders go, if not the login email"
-          />
-        </label>
-
-        <label className="flex flex-col gap-1.5 text-sm font-medium">
+        <div className="flex flex-col gap-1.5 text-sm font-medium">
           ID document (optional)
-          <input
-            type="file"
-            accept="application/pdf,image/jpeg,image/png"
-            className="text-sm file:mr-3 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-sm file:font-medium"
-            onChange={(e) => setIdFile(e.target.files?.[0] ?? null)}
-          />
-          <span className="text-xs font-normal text-muted-foreground">PDF, JPG or PNG, up to 5 MB. Only account managers can view it.</span>
-        </label>
+          <IdUpload file={idFile} onChange={setIdFile} />
+        </div>
 
         <label className="flex flex-col gap-1.5 text-sm font-medium">
           Email
           <input
             type="email"
             className={fieldClass}
+            aria-invalid={Boolean(errors.email)}
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => edit("email", setEmail)(e.target.value)}
           />
+          <FieldError>{errors.email}</FieldError>
         </label>
 
         <label className="flex flex-col gap-1.5 text-sm font-medium">
@@ -184,8 +220,9 @@ export function AccountForm({
               type={showPassword ? "text" : "password"}
               autoComplete="new-password"
               className={`${fieldClass} pr-10`}
+              aria-invalid={Boolean(errors.password)}
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => edit("password", setPassword)(e.target.value)}
             />
             <button
               type="button"
@@ -200,6 +237,7 @@ export function AccountForm({
               )}
             </button>
           </div>
+          <FieldError>{errors.password}</FieldError>
         </label>
 
         <label className="flex flex-col gap-1.5 text-sm font-medium">
@@ -209,8 +247,9 @@ export function AccountForm({
               type={showConfirm ? "text" : "password"}
               autoComplete="new-password"
               className={`${fieldClass} pr-10`}
+              aria-invalid={Boolean(errors.confirm)}
               value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
+              onChange={(e) => edit("confirm", setConfirm)(e.target.value)}
             />
             <button
               type="button"
@@ -225,6 +264,7 @@ export function AccountForm({
               )}
             </button>
           </div>
+          <FieldError>{errors.confirm}</FieldError>
         </label>
         <p className="text-xs text-muted-foreground">
           Share the password with them privately. They can change it with

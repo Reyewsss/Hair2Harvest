@@ -14,7 +14,6 @@ export const FIELDS = {
   otpResendSeconds: { type: "int", min: 15, max: 600, default: 60 },
   staffRequiresOtp: { type: "bool", default: false },
   sessionHours: { type: "int", min: 1, max: 72, default: 8 },
-  rememberMeDays: { type: "int", min: 1, max: 90, default: 30 },
 };
 
 export const DEFAULTS = Object.fromEntries(Object.entries(FIELDS).map(([k, f]) => [k, f.default]));
@@ -46,10 +45,6 @@ export function validate(input) {
   return { values };
 }
 
-// Cross-field rule: a remembered session has to outlast a normal one.
-const crossCheck = (v) =>
-  v.rememberMeDays * 24 <= v.sessionHours ? "Remember-me must last longer than a normal session." : null;
-
 let cache = { ...DEFAULTS };
 let loadedAt = 0;
 const TTL_MS = 10_000; // other server instances pick up a change within this window
@@ -72,9 +67,6 @@ export async function saveSettings(patch, userId) {
   if (error) return { error };
   const before = await refreshSettings(true);
   const after = { ...before, ...values };
-  const conflict = crossCheck(after);
-  if (conflict) return { error: conflict };
-
   await Settings.updateOne({ key: "security" }, { $set: { values: after, updatedBy: userId } }, { upsert: true });
   cache = after;
   loadedAt = Date.now();
