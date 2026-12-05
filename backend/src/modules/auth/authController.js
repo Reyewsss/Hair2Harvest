@@ -87,8 +87,9 @@ async function registerFailure(req, res, user) {
     item: user.email,
     remarks: `Locked for ${Math.round(lockoutMs / 1000)}s after ${maxAttempts} failed attempts`,
   });
-  // A mail failure must never change the login response.
-  sendFailedAttemptsEmail({
+  // Awaited: on Vercel the function can be frozen once the response is sent, which would drop
+  // the email. A mail failure is still caught, so it never changes the login response.
+  await sendFailedAttemptsEmail({
     to: user.email,
     name: user.name,
     attempts,
