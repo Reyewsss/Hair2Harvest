@@ -3,6 +3,7 @@ import multer from "multer";
 import path from "node:path";
 import { User } from "../auth/authModel.js";
 import { recordAudit } from "../audit/auditController.js";
+import { contentMatches } from "../../utils/fileCheck.js";
 import { deleteConsentDocument, openConsentDocument, saveStoredFile } from "../suppliers/uploadConfig.js";
 
 // A staff ID can be a photo or a PDF, up to 5 MB. Kept in memory until it is stored.
@@ -19,7 +20,12 @@ export const uploadId = multer({
 // Turns multer errors (wrong type, too big) into a normal 400 instead of a 500.
 export const handleIdUpload = (req, res, next) =>
   uploadId(req, res, (error) => {
-    if (!error) return next();
+    if (!error) {
+      if (req.file && !contentMatches(req.file.buffer, req.file.mimetype)) {
+        return res.status(400).json({ message: "That file isn't a valid PDF, JPG or PNG." });
+      }
+      return next();
+    }
     const message = error.code === "LIMIT_FILE_SIZE" ? "The ID file must be 5 MB or smaller." : error.message;
     res.status(400).json({ message });
   });

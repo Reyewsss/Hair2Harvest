@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authRateLimit } from "../../middleware/rateLimiter.js";
+import { authRateLimit, forgotRateLimit } from "../../middleware/rateLimiter.js";
 import { asyncHandler as h } from "../../middleware/asyncHandler.js";
 import { verifyToken } from "./middleware/verifyToken.js";
 import { forgotPassword, login, logout, me, resendOtp, resetPassword, verifyOtp } from "./authController.js";
@@ -11,9 +11,9 @@ const router = Router();
 router.post("/login", authRateLimit, h(login));
 router.post("/verify-otp", authRateLimit, h(verifyOtp));
 router.post("/resend-otp", authRateLimit, h(resendOtp));
-router.post("/forgot-password", authRateLimit, h(forgotPassword));
+router.post("/forgot-password", forgotRateLimit, authRateLimit, h(forgotPassword));
 router.post("/reset-password", authRateLimit, h(resetPassword));
-router.post("/logout", logout);
+router.post("/logout", h(logout));
 router.get("/me", h(verifyToken), me);
 
 // Self-service profile (the signed-in user only).

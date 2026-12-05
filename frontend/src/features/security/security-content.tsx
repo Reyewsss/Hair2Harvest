@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { RotateCcw } from "lucide-react";
 import { Button } from "@/shared/ui/button";
+import { confirm } from "@/shared/ui/modal";
 import { PageSkeleton } from "@/shared/ui/page-skeleton";
 import { errorMessage } from "@/lib/api";
 import { securityApi, type FieldInfo, type SecuritySettings } from "./security-api";
@@ -15,10 +17,11 @@ type Row = { key: Key; label: string; hint: string; unit?: string };
 const sections: { title: string; description: string; rows: Row[] }[] = [
   {
     title: "Login protection",
-    description: "Slows down password guessing. The account owner is emailed when a lockout happens.",
+    description: "Slows down password and email guessing. The account owner is emailed when a lockout happens.",
     rows: [
       { key: "loginMaxAttempts", label: "Failed attempts allowed", hint: "Wrong passwords before the account locks.", unit: "attempts" },
       { key: "loginLockoutSeconds", label: "Lockout duration", hint: "How long sign-in stays blocked.", unit: "seconds" },
+      { key: "forgotPasswordPerMinute", label: "Forgot password requests", hint: "Allowed per minute from one IP address. Slows down guessing which emails have accounts.", unit: "per minute" },
     ],
   },
   {
@@ -82,6 +85,13 @@ export function SecurityContent() {
     );
   }
 
+  // The server sends each field's default, so the values aren't repeated here.
+  const defaults = Object.fromEntries(
+    Object.entries(fields).map(([key, info]) => [key, info.default]),
+  ) as unknown as SecuritySettings;
+  const keys = Object.keys(defaults) as Key[];
+  const atDefaults = keys.every((k) => saved[k] === defaults[k] && draft[k] === defaults[k]);
+
   const set = (key: Key, value: number | boolean) => {
     setDraft({ ...draft, [key]: value });
     setNotice("");
@@ -104,6 +114,31 @@ export function SecurityContent() {
       setBusy(false);
     }
   };
+
+  const restoreDefaults = async () => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const next = await securityApi.save(defaults);
+      setSaved(next);
+      setDraft(next);
+      setNotice("Security settings are back to their defaults. They are enforced now.");
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const askRestoreDefaults = () =>
+    confirm({
+      title: "Back to default settings?",
+      description:
+        "Every security setting returns to its original value and takes effect right away. Unsaved changes are lost.",
+      confirmLabel: "Back to default",
+      onConfirm: restoreDefaults,
+    });
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 px-4 pt-8 pb-10 md:px-6">
@@ -164,7 +199,7 @@ export function SecurityContent() {
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       {notice ? <p className="text-sm text-success">{notice}</p> : null}
 
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <Button
           type="button"
           className="h-10 px-5"
@@ -188,6 +223,17 @@ export function SecurityContent() {
         {changed.length > 0 ? (
           <span className="text-sm text-muted-foreground">{changed.length} unsaved change{changed.length === 1 ? "" : "s"}</span>
         ) : null}
+        <Button
+          type="button"
+          variant="outline"
+          className="ml-auto h-10 gap-2 px-5"
+          disabled={busy || atDefaults}
+          title={atDefaults ? "Already using the default settings" : undefined}
+          onClick={askRestoreDefaults}
+        >
+          <RotateCcw className="size-4" />
+          Back to default
+        </Button>
       </div>
     </div>
   );

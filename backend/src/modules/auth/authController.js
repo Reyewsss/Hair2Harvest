@@ -8,6 +8,7 @@ import { current } from "../security/securitySettings.js";
 import { canSendOtp, checkOtp, issueOtp } from "./utils/otp.js";
 import {
   clearAuthCookie,
+  COOKIE_NAME,
   generateTokenAndSetCookie,
   signResetToken,
 } from "./utils/generateTokenAndSetCookie.js";
@@ -18,6 +19,14 @@ const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 12);
 
 const clean = (value) => String(value ?? "").trim().toLowerCase();
 const PURPOSES = ["login", "reset"];
+const LOCKOUT_LINK_MINUTES = 30;
+
+// Built from CLIENT_URL (first entry), never from request headers, so it can't be redirected.
+// The token goes after "#", which browsers don't send to servers or in the Referer header.
+const resetLink = (user) => {
+  const base = process.env.CLIENT_URL.split(",")[0].trim().replace(/\/+$/, "");
+  return `${base}/reset-password#token=${signResetToken(user, `${LOCKOUT_LINK_MINUTES}m`)}`;
+};
 
 // Sends a fresh code unless one went out less than a minute ago.
 async function sendCode(user, purpose) {
@@ -84,6 +93,9 @@ async function registerFailure(req, res, user) {
     name: user.name,
     attempts,
     lockoutSeconds: Math.round(lockoutMs / 1000),
+    // Deactivated accounts can't reset, so they don't get a link.
+    resetUrl: user.isActive ? resetLink(user) : undefined,
+    resetMinutes: LOCKOUT_LINK_MINUTES,
   }).catch((error) => console.error("Failed-attempts email error:", error.message));
 
   const retryAfter = Math.ceil(lockoutMs / 1000);
@@ -222,24 +234,36 @@ export const resendOtp = async (req, res) => {
   res.json({ message: "If a code was requested, a new one is on its way." });
 };
 
-/** POST /auth/forgot-password */
+/**
+ * POST /auth/forgot-password
+ * Rejects an email with no account as "Invalid email.", so people aren't left waiting for a code.
+ */
 export const forgotPassword = async (req, res) => {
   const email = clean(req.body?.email);
-  if (EMAIL_RE.test(email)) {
-    const user = await User.findOne({ email }).select("+otp");
-    if (user?.isActive) {
-      await sendCode(user, "reset");
-      await recordAudit({
-        req,
-        actor: { name: user.name, _id: user._id },
-        action: "password-reset-requested",
-        module: "auth",
-        item: user.email,
-        remarks: "Password reset OTP requested",
-      });
-    }
+  if (!EMAIL_RE.test(email)) {
+    return res.status(400).json({ message: "Enter a valid email address." });
   }
-  res.json({ message: "If that email belongs to an account, a code has been sent." });
+
+  const user = await User.findOne({ email }).select("+otp");
+  if (!user) {
+    return res.status(404).json({ message: "Invalid email." });
+  }
+  if (!user.isActive) {
+    return res.status(403).json({
+      message: "This account has been deactivated. Contact an administrator.",
+    });
+  }
+
+  await sendCode(user, "reset");
+  await recordAudit({
+    req,
+    actor: { name: user.name, _id: user._id },
+    action: "password-reset-requested",
+    module: "auth",
+    item: user.email,
+    remarks: "Password reset OTP requested",
+  });
+  res.json({ message: "A code has been sent to your email." });
 };
 
 /** POST /auth/reset-password — this is where the password actually changes */
@@ -266,6 +290,10 @@ export const resetPassword = async (req, res) => {
   user.password = newPassword;
   user.tokenVersion += 1; // signs out everywhere, single-use token
   user.otp = undefined;
+  // A new password lifts any lockout, so the owner can sign in right away.
+  user.failedAttempts = 0;
+  user.lockUntil = undefined;
+  user.failedLogins = [];
   await user.save();
 
   // ✅ Audit the password change
@@ -282,18 +310,46 @@ export const resetPassword = async (req, res) => {
   res.json({ message: "Password updated. You can sign in now." });
 };
 
-export const logout = async (req, res) => {
-  if (req.user) {
-    await recordAudit({
-      req,
-      action: "logout",
-      module: "auth",
-      item: req.user.email,
-      itemId: req.user._id.toString(),
-      remarks: "Signed out",
-    });
+// Ends this session on the server, so a copied cookie stops working. Other devices stay signed in.
+async function endSession(req) {
+  let payload;
+  try {
+    payload = jwt.verify(req.cookies?.[COOKIE_NAME], process.env.JWT_SECRET);
+  } catch {
+    return; // no cookie, or already expired: nothing to end
   }
-  clearAuthCookie(res);
+  if (payload.purpose !== "session") return;
+
+  const user = await User.findById(payload.id).select("+revokedSessions");
+  if (!user || user.tokenVersion !== payload.tv) return;
+  if (user.revokedSessions?.some((s) => s.id === payload.jti)) return;
+
+  if (payload.jti) {
+    await User.updateOne({ _id: user._id }, { $pull: { revokedSessions: { expiresAt: { $lt: new Date() } } } });
+    await User.updateOne(
+      { _id: user._id },
+      { $push: { revokedSessions: { id: payload.jti, expiresAt: new Date(payload.exp * 1000) } } },
+    );
+  } else {
+    // Sessions started before ids existed can only be ended all together.
+    await User.updateOne({ _id: user._id }, { $inc: { tokenVersion: 1 } });
+  }
+
+  await recordAudit({
+    req,
+    actor: { name: user.name, _id: user._id },
+    action: "logout",
+    module: "auth",
+    item: user.email,
+    itemId: user._id.toString(),
+    remarks: "Signed out",
+  });
+}
+
+/** POST /auth/logout */
+export const logout = async (req, res) => {
+  clearAuthCookie(res); // cleared first, so the browser signs out even if the step below fails
+  await endSession(req);
   res.json({ message: "Signed out." });
 };
 

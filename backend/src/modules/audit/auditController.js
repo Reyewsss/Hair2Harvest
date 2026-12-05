@@ -70,7 +70,7 @@ export async function listAudit(req, res) {
     res.status(200).json({ success: true, total, page: Number(page), entries });
   } catch (error) {
     console.error("Error listing audit:", error);
-    res.status(500).json({ success: false, message: "Internal server error" });
+    res.status(500).json({ success: false, message: "We couldn't load the audit log. Please try again." });
   }
 }
 
@@ -125,6 +125,6 @@ export async function exportAudit(req, res) {
     res.send(header + rows);
   } catch (error) {
     console.error("Export error:", error);
-    res.status(500).json({ success: false, message: "Export failed" });
+    res.status(500).json({ success: false, message: "We couldn't export the audit log. Please try again." });
   }
 }

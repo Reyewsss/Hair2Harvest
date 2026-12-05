@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { ActionButton } from "@/shared/ui/action-button";
+import { DocumentPreview, DocumentViewButton } from "@/shared/ui/document-viewer";
 import {
   InputGroup,
   InputGroupAddon,
@@ -33,7 +34,7 @@ import {
 } from "@/shared/ui/table";
 import { cn } from "@/lib/utils";
 import { errorMessage } from "@/lib/api";
-import { closeModal, confirm, openModal } from "@/shared/ui/modal";
+import { closeModal, openModal } from "@/shared/ui/modal";
 import { isDuplicateError, showResult } from "@/shared/ui/result-modal";
 import { notifyAccountsChanged } from "@/features/dashboard-shell/components/sidebar";
 import { useAuth } from "@/features/auth/context/auth-context";
@@ -50,6 +51,65 @@ import {
   toFullPhone,
 } from "./components/phone-input";
 import { TableRowsSkeleton } from "@/shared/ui/page-skeleton";
+
+/** Delete stays disabled until the account's email is typed, so the wrong row can't be removed. */
+function DeleteAccountDialog({
+  account,
+  onConfirm,
+}: {
+  account: Account;
+  onConfirm: () => void | Promise<unknown>;
+}) {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const matches = typed.trim().toLowerCase() === account.email.toLowerCase();
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!matches || busy) return;
+    setBusy(true);
+    try {
+      await onConfirm();
+    } finally {
+      closeModal();
+    }
+  };
+
+  return (
+    <form className="space-y-4" onSubmit={submit}>
+      <p className="text-sm text-muted-foreground">
+        <strong className="text-foreground">{account.name}</strong> will lose
+        access{account.hasIdDocument ? " and the uploaded ID will be deleted" : ""}.
+        This can't be undone.
+      </p>
+      <label className="flex flex-col gap-1.5 text-sm font-medium">
+        <span>
+          Type <span className="break-all select-all">{account.email}</span> to
+          confirm
+        </span>
+        <input
+          type="text"
+          autoFocus
+          autoComplete="off"
+          spellCheck={false}
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          disabled={busy}
+          className="h-10 rounded-lg border-none bg-secondary px-3 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-destructive/40"
+        />
+      </label>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" disabled={busy} onClick={() => closeModal()}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="destructive" disabled={!matches || busy} className="gap-2">
+          {busy ? <Loader2 className="size-4 animate-spin" /> : null}
+          Delete account
+        </Button>
+      </div>
+    </form>
+  );
+}
 
 type RoleFilter = "all" | Role;
 type Status = "active" | "pending" | "deactivated";
@@ -70,6 +130,8 @@ function DetailsEditor({
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
+  // Asked inside this dialog: confirm() would replace it and lose unsaved changes.
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [error, setError] = useState("");
   const busy = saving || removing;
 
@@ -101,6 +163,7 @@ function DetailsEditor({
       const next = await accountsApi.removeId(current.id);
       setCurrent(next);
       onSaved(next);
+      setConfirmingRemove(false);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -136,34 +199,78 @@ function DetailsEditor({
       <div className="flex flex-col gap-1.5 text-sm font-medium">
         ID document
         {current.hasIdDocument ? (
-          <div className="flex items-center gap-2 text-sm font-normal">
-            <a
-              href={accountsApi.idUrl(current.id)}
-              target="_blank"
-              rel="noreferrer"
-              className="text-primary hover:underline"
-            >
-              View current ID
-            </a>
-            <ActionButton
-              icon={Trash2}
-              label="Remove"
-              tone="danger"
-              loading={removing}
-              disabled={busy}
-              onClick={removeId}
+          <div className="flex flex-col gap-2 font-normal">
+            <DocumentPreview
+              title={`ID of ${current.name}`}
+              src={accountsApi.idUrl(current.id)}
             />
+            <div className="flex items-center justify-between gap-2">
+              <DocumentViewButton
+                title={`ID of ${current.name}`}
+                src={accountsApi.idUrl(current.id)}
+                fileName={`id-${current.id}`}
+                className="text-primary hover:underline"
+              >
+                View larger
+              </DocumentViewButton>
+              <ActionButton
+                icon={Trash2}
+                label="Remove"
+                tone="danger"
+                disabled={busy || confirmingRemove}
+                onClick={() => setConfirmingRemove(true)}
+              />
+            </div>
+            {confirmingRemove ? (
+              <div
+                role="alertdialog"
+                aria-label="Confirm ID deletion"
+                className="space-y-3 rounded-lg border border-destructive/40 bg-destructive/10 p-3"
+              >
+                <p className="text-sm">
+                  Delete the ID of <strong>{current.name}</strong> permanently?
+                  This can't be undone.
+                </p>
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    autoFocus
+                    disabled={removing}
+                    onClick={() => setConfirmingRemove(false)}
+                  >
+                    Keep ID
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    className="gap-2"
+                    disabled={busy}
+                    onClick={removeId}
+                  >
+                    {removing ? <Loader2 className="size-4 animate-spin" /> : null}
+                    Delete ID
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                To replace this ID, remove it first.
+              </span>
+            )}
           </div>
         ) : (
-          <span className="text-xs font-normal text-muted-foreground">
-            No ID on file.
-          </span>
+          <>
+            <span className="text-xs font-normal text-muted-foreground">
+              No ID on file.
+            </span>
+            <IdUpload
+              file={file}
+              onChange={setFile}
+              hint="PDF, JPG or PNG, up to 5 MB."
+            />
+          </>
         )}
-        <IdUpload
-          file={file}
-          onChange={setFile}
-          hint={`${current.hasIdDocument ? "Choose a file to replace the current one. " : ""}PDF, JPG or PNG, up to 5 MB.`}
-        />
       </div>
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       <div className="flex justify-end gap-2">
@@ -293,7 +400,7 @@ export function AccountManagementContent() {
   const editDetails = (a: Account) =>
     openModal({
       title: "Contact details and ID",
-      size: "sm",
+      size: "md",
       content: <DetailsEditor account={a} onSaved={replace} />,
     });
 
@@ -313,27 +420,32 @@ export function AccountManagementContent() {
     );
 
   const remove = (a: Account) => {
-    confirm({
+    openModal({
       title: `Delete ${a.name}?`,
-      description: `${a.email} will lose access. This can't be undone.`,
-      confirmLabel: "Delete",
-      cancelLabel: "Cancel",
-      variant: "destructive",
-      onConfirm: () =>
-        track(a.id, "delete", () =>
-          run(
-            async () => {
-              await accountsApi.remove(a.id);
-              setAccounts((list) => list.filter((x) => x.id !== a.id));
-              notifyAccountsChanged();
-            },
-            {
-              type: "deleted",
-              title: "Account deleted",
-              message: `${a.name} (${a.email}) was permanently removed.`,
-            },
-          ),
-        ),
+      size: "sm",
+      content: (
+        <DeleteAccountDialog
+          // Keyed so text typed for one account never carries over to another.
+          key={a.id}
+          account={a}
+          onConfirm={() =>
+            track(a.id, "delete", () =>
+              run(
+                async () => {
+                  await accountsApi.remove(a.id);
+                  setAccounts((list) => list.filter((x) => x.id !== a.id));
+                  notifyAccountsChanged();
+                },
+                {
+                  type: "deleted",
+                  title: "Account deleted",
+                  message: `${a.name} (${a.email}) was permanently removed.`,
+                },
+              ),
+            )
+          }
+        />
+      ),
     });
   };
 

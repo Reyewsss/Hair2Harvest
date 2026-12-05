@@ -3,7 +3,7 @@ import { MapPin } from "lucide-react";
 import { MapContainer, TileLayer, Marker, Popup, useMap } from "react-leaflet";
 import L from "leaflet";
 import { makePin, PIN_COLORS } from "./map-pin";
-import { formatAddress, hasPin, type Supplier } from "../data/suppliers-data";
+import { formatAddress, hasPin, PH_BOUNDS, type Supplier } from "../data/suppliers-data";
 import { SupplierLink } from "./supplier-link.tsx";
 import { StatusBadge } from "./supplier-shared";
 
@@ -140,6 +140,9 @@ export function SupplierPinMap({ suppliers }: { suppliers: Supplier[] }) {
         <MapContainer
           center={center}
           zoom={13}
+          minZoom={6}
+          maxBounds={PH_BOUNDS}
+          maxBoundsViscosity={1}
           scrollWheelZoom
           style={{ height: "100%", width: "100%", zIndex: 0 }}
         >
@@ -244,6 +247,9 @@ export function ShopMap({
           key={`${lat},${lng}`}
           center={[lat, lng]}
           zoom={18}
+          minZoom={6}
+          maxBounds={PH_BOUNDS}
+          maxBoundsViscosity={1}
           scrollWheelZoom={false}
           style={{ height: "100%", width: "100%", zIndex: 0 }}
         >

@@ -3,6 +3,7 @@ import { api } from "@/lib/api";
 export interface SecuritySettings {
   loginMaxAttempts: number;
   loginLockoutSeconds: number;
+  forgotPasswordPerMinute: number;
   passwordMinLength: number;
   passwordRequireMixedCase: boolean;
   passwordRequireNumber: boolean;

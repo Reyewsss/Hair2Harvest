@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { current } from "../../security/securitySettings.js";
 
@@ -23,7 +24,7 @@ export function generateTokenAndSetCookie(res, user) {
   const token = jwt.sign(
     { id: user.id, role: user.role, tv: user.tokenVersion, purpose: "session" },
     process.env.JWT_SECRET,
-    { expiresIn: `${sessionHours()}h` },
+    { expiresIn: `${sessionHours()}h`, jwtid: randomUUID() }, // the id lets sign-out revoke it
   );
   res.cookie(COOKIE_NAME, token, baseCookie());
   return token;
@@ -31,6 +32,9 @@ export function generateTokenAndSetCookie(res, user) {
 
 export const clearAuthCookie = (res) => res.clearCookie(COOKIE_NAME, baseCookie());
 
-/** Short-lived token that proves the reset OTP was verified. Used once. */
-export const signResetToken = (user) =>
-  jwt.sign({ id: user.id, tv: user.tokenVersion, purpose: "reset" }, process.env.JWT_SECRET, { expiresIn: "10m" });
+/**
+ * Short-lived token that allows one password change. Issued after the reset OTP is verified,
+ * or emailed as a link when an account is locked. Changing the password makes it unusable.
+ */
+export const signResetToken = (user, expiresIn = "10m") =>
+  jwt.sign({ id: user.id, tv: user.tokenVersion, purpose: "reset" }, process.env.JWT_SECRET, { expiresIn });

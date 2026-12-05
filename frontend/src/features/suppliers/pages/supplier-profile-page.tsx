@@ -63,10 +63,10 @@ export function SupplierProfilePage({
 }: {
   supplierId: string | undefined;
 }) {
-  const { suppliers, updateSupplier, logPickup, sendReminder, reviewSupplier, loading } =
+  const { allSuppliers: suppliers, updateSupplier, logPickup, sendReminder, reviewSupplier, loading } =
     useSuppliers();
-  const canEdit = useCan("suppliers:edit");
-  const canApprove = useCan("suppliers:approve");
+  const mayEdit = useCan("suppliers:edit");
+  const mayApprove = useCan("suppliers:approve");
 
   const [drawer, setDrawer] = useState<DrawerKind>(null);
   const [submittingEdit, setSubmittingEdit] = useState(false);
@@ -112,6 +112,11 @@ export function SupplierProfilePage({
       </div>
     );
   }
+
+  // Archived shops are read-only until restored from the Contributors page.
+  const archived = Boolean(supplier.archivedAt);
+  const canEdit = mayEdit && !archived;
+  const canApprove = mayApprove && !archived;
 
   const close = () => setDrawer(null);
 
@@ -204,13 +209,17 @@ export function SupplierProfilePage({
         ) : null}
       </div>
 
-      {!canEdit ? (
+      {archived ? (
+        <p className="rounded-lg bg-secondary px-4 py-3 text-sm text-muted-foreground">
+          This shop is archived. Restore it from the Contributors page to make changes.
+        </p>
+      ) : !mayEdit ? (
         <p className="rounded-lg bg-secondary px-4 py-3 text-sm text-muted-foreground">
           View only. Your role can't change supplier records.
         </p>
       ) : null}
 
-      {!canLog && supplier.registrationSource !== "admin" ? (
+      {archived ? null : !canLog && supplier.registrationSource !== "admin" ? (
         <ReviewPanel
           supplier={supplier}
           canApprove={canApprove}

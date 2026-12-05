@@ -1,6 +1,8 @@
 import { API_BASE } from "@/lib/api";
 import { useMemo, useState } from "react";
 import {
+  Archive,
+  ArchiveRestore,
   Check,
   FileText,
   Globe,
@@ -46,6 +48,7 @@ import {
   StatusBadge,
 } from "../components/supplier-shared";
 import { confirm } from "@/shared/ui/modal";
+import { DocumentViewButton } from "@/shared/ui/document-viewer";
 import { isDuplicateError, showResult } from "@/shared/ui/result-modal";
 import {
   DOCUMENT_RULE,
@@ -71,8 +74,17 @@ const viewOptions: { value: View; label: string }[] = [
 ];
 
 export function SuppliersContent() {
-  const { suppliers, addSupplier, deleteSupplier, reviewSupplier, loading } =
-    useSuppliers();
+  const {
+    suppliers,
+    archivedSuppliers,
+    allSuppliers,
+    addSupplier,
+    archiveSupplier,
+    restoreSupplier,
+    deleteSupplier,
+    reviewSupplier,
+    loading,
+  } = useSuppliers();
   const canEdit = useCan("suppliers:edit");
   const canApprove = useCan("suppliers:approve");
   const [search, setSearch] = useState("");
@@ -80,7 +92,7 @@ export function SuppliersContent() {
   const [view, setView] = useState<View>("list");
   const [registering, setRegistering] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  // shop id -> the action running on it ("approve" | "reject" | "delete"); drives the per-row spinner
+  // shop id -> the action running on it ("approve" | "reject" | "archive" | "restore" | "delete"); drives the per-row spinner
   const [pending, setPending] = useState<Record<string, string>>({});
   const track = async <T,>(
     id: string,
@@ -95,19 +107,20 @@ export function SuppliersContent() {
     }
   };
 
-  const rows = useMemo(() => {
+  const matches = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return suppliers.filter(
-      (s) =>
-        (frequency === "all" || s.frequency === frequency) &&
-        (query === "" ||
-          s.shopName.toLowerCase().includes(query) ||
-          // 👇 Use displayName safely
-          displayName(s).toLowerCase().includes(query) ||
-          (s.street || "").toLowerCase().includes(query) ||
-          (s.unit && s.unit.toLowerCase().includes(query))),
-    );
-  }, [suppliers, search, frequency]);
+    return (s: Supplier) =>
+      (frequency === "all" || s.frequency === frequency) &&
+      (query === "" ||
+        s.shopName.toLowerCase().includes(query) ||
+        // 👇 Use displayName safely
+        displayName(s).toLowerCase().includes(query) ||
+        (s.street || "").toLowerCase().includes(query) ||
+        Boolean(s.unit && s.unit.toLowerCase().includes(query)));
+  }, [search, frequency]);
+
+  const rows = useMemo(() => suppliers.filter(matches), [suppliers, matches]);
+  const archivedRows = archivedSuppliers.filter(matches);
 
   // Three lists: enrolled partners, candidates waiting for review, and rejected shops.
   const enrolled = rows.filter((s) => s.status === "enrolled");
@@ -160,7 +173,7 @@ export function SuppliersContent() {
     }
 
     // Same shop name on the same street is treated as already registered.
-    const duplicate = suppliers.find(
+    const duplicate = allSuppliers.find(
       (s) =>
         s.shopName.trim().toLowerCase() === shopName.toLowerCase() &&
         (s.street || "").trim().toLowerCase() === street.toLowerCase(),
@@ -169,7 +182,9 @@ export function SuppliersContent() {
       showResult({
         type: "exists",
         title: "Shop already registered",
-        message: `${duplicate.shopName} is already registered at this address.`,
+        message: duplicate.archivedAt
+          ? `${duplicate.shopName} is in the Archived table. Restore it instead of registering it again.`
+          : `${duplicate.shopName} is already registered at this address.`,
         details,
       });
       return;
@@ -208,11 +223,52 @@ export function SuppliersContent() {
     }
   };
 
+  const handleArchive = (id: string, name: string) => {
+    confirm({
+      title: `Archive "${name}"?`,
+      description:
+        "It moves to the Archived table and can be restored. Its scheduled pickups are archived too.",
+      confirmLabel: "Archive",
+      onConfirm: () =>
+        track(id, "archive", async () => {
+          try {
+            const count = await archiveSupplier(id);
+            showResult({
+              type: "archived",
+              title: count
+                ? `Shop archived with ${count} scheduled pickup${count === 1 ? "" : "s"}`
+                : "Shop archived",
+            });
+          } catch (error: any) {
+            showResult({
+              type: "error",
+              title: "Couldn't archive shop",
+              message: error?.message || "Please try again.",
+            });
+          }
+        }),
+    });
+  };
+
+  const handleRestore = (id: string, name: string) =>
+    track(id, "restore", async () => {
+      try {
+        await restoreSupplier(id);
+        showResult({ type: "restored", title: `${name} restored` });
+      } catch (error: any) {
+        showResult({
+          type: "error",
+          title: "Couldn't restore shop",
+          message: error?.message || "Please try again.",
+        });
+      }
+    });
+
   const handleDelete = (id: string, name: string) => {
     confirm({
-      title: `Delete "${name}"?`,
+      title: `Delete "${name}" permanently?`,
       description:
-        "This will permanently remove the supplier and their consent document.",
+        "This will permanently remove the supplier and their consent document. It can't be undone.",
       confirmLabel: "Delete",
       variant: "destructive",
       onConfirm: () =>
@@ -368,14 +424,14 @@ export function SuppliersContent() {
                       </TableCell>
                       <TableCell>
                         {s.consentDocument && canEdit ? (
-                          <a
-                            href={`${API_BASE}/suppliers/${encodeURIComponent(s.id)}/consent`}
-                            target="_blank"
-                            rel="noreferrer"
+                          <DocumentViewButton
+                            title={`Consent form: ${s.shopName}`}
+                            src={`${API_BASE}/suppliers/${encodeURIComponent(s.id)}/consent`}
+                            fileName={`consent-${s.id}`}
                             className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
                           >
                             <FileText className="size-5" /> View
-                          </a>
+                          </DocumentViewButton>
                         ) : (
                           <span className="text-xs text-muted-foreground">
                             None
@@ -385,12 +441,12 @@ export function SuppliersContent() {
                       <TableCell>
                         {canEdit && (
                           <ActionButton
-                            icon={Trash2}
-                            label="Remove"
-                            tone="danger"
-                            loading={pending[s.id] === "delete"}
+                            icon={Archive}
+                            label="Archive"
+                            tone="muted"
+                            loading={pending[s.id] === "archive"}
                             disabled={Boolean(pending[s.id])}
-                            onClick={() => handleDelete(s.id, s.shopName)}
+                            onClick={() => handleArchive(s.id, s.shopName)}
                           />
                         )}
                       </TableCell>
@@ -414,7 +470,7 @@ export function SuppliersContent() {
               pending={pending}
               onApprove={(s) => approveShop(s, review(s))}
               onReject={(s) => rejectShop(s, review(s))}
-              onDelete={(s) => handleDelete(s.id, s.shopName)}
+              onArchive={(s) => handleArchive(s.id, s.shopName)}
               empty={
                 filtered
                   ? "No candidates match your search or filters."
@@ -436,13 +492,106 @@ export function SuppliersContent() {
               pending={pending}
               onApprove={(s) => approveShop(s, review(s))}
               onReject={(s) => rejectShop(s, review(s))}
-              onDelete={(s) => handleDelete(s.id, s.shopName)}
+              onArchive={(s) => handleArchive(s.id, s.shopName)}
               empty={
                 filtered
                   ? "No rejected shops match your search or filters."
                   : "No rejected shops."
               }
             />
+
+            <SectionHeading
+              icon={<Archive className="size-5 text-muted-foreground" />}
+              title="Archived"
+              count={archivedRows.length}
+              note="Removed from the lists above. Restore them or delete them for good."
+            />
+            <Table className="min-w-215">
+              <colgroup>
+                <col className="w-[22%]" />
+                <col className="w-[15%]" />
+                <col className="w-[24%]" />
+                <col className="w-[13%]" />
+                <col className="w-[12%]" />
+                <col className="w-[14%]" />
+              </colgroup>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Shop</TableHead>
+                  <TableHead>Owner</TableHead>
+                  <TableHead>Address</TableHead>
+                  <TableHead>Contact</TableHead>
+                  <TableHead>Archived on</TableHead>
+                  <TableHead>Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {archivedRows.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={6}
+                      className="py-10 text-center text-muted-foreground"
+                    >
+                      {filtered
+                        ? "No archived shops match your search or filters."
+                        : "No archived shops."}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  archivedRows.map((s) => (
+                    <TableRow key={s.id}>
+                      <TableCell className="whitespace-normal">
+                        <SupplierLink
+                          href={`/suppliers/${s.id}`}
+                          className="block truncate font-medium hover:underline"
+                        >
+                          {s.shopName}
+                        </SupplierLink>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {s.id}
+                        </p>
+                      </TableCell>
+                      <TableCell>{displayName(s)}</TableCell>
+                      <TableCell className="whitespace-normal">
+                        <span className="line-clamp-2">
+                          {formatAddress(s) || "—"}
+                        </span>
+                      </TableCell>
+                      <TableCell className="tabular-nums text-muted-foreground">
+                        {s.phone || "—"}
+                      </TableCell>
+                      <TableCell>
+                        {formatDate(s.archivedAt!.slice(0, 10))}
+                      </TableCell>
+                      <TableCell>
+                        {canEdit && (
+                          <div className="flex flex-nowrap items-center gap-1">
+                            <ActionButton
+                              icon={ArchiveRestore}
+                              label="Restore"
+                              tone="success"
+                              loading={pending[s.id] === "restore"}
+                              disabled={Boolean(pending[s.id])}
+                              onClick={() => {
+                                void handleRestore(s.id, s.shopName);
+                              }}
+                            />
+                            <ActionButton
+                              icon={Trash2}
+                              label="Delete"
+                              tone="danger"
+                              loading={pending[s.id] === "delete"}
+                              disabled={Boolean(pending[s.id])}
+                              onClick={() => handleDelete(s.id, s.shopName)}
+                            />
+                          </div>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
           </>
         )}
         <p className="text-sm text-muted-foreground">
@@ -509,7 +658,7 @@ function ReviewTable({
   pending,
   onApprove,
   onReject,
-  onDelete,
+  onArchive,
   empty,
 }: {
   shops: Supplier[];
@@ -519,7 +668,7 @@ function ReviewTable({
   pending: Record<string, string>;
   onApprove: (s: Supplier) => void;
   onReject: (s: Supplier) => void;
-  onDelete: (s: Supplier) => void;
+  onArchive: (s: Supplier) => void;
   empty: string;
 }) {
   return (
@@ -610,7 +759,7 @@ function ReviewTable({
                   )}
                 </TableCell>
                 <TableCell>
-                  <div className="flex flex-wrap items-center gap-1">
+                  <div className="flex flex-nowrap items-center gap-1">
                     {canApprove && reviewable ? (
                       <>
                         <ActionButton
@@ -642,12 +791,12 @@ function ReviewTable({
                     )}
                     {canEdit ? (
                       <ActionButton
-                        icon={Trash2}
-                        label="Remove"
-                        tone="danger"
-                        loading={pending[s.id] === "delete"}
+                        icon={Archive}
+                        label="Archive"
+                        tone="muted"
+                        loading={pending[s.id] === "archive"}
                         disabled={Boolean(pending[s.id])}
-                        onClick={() => onDelete(s)}
+                        onClick={() => onArchive(s)}
                       />
                     ) : null}
                   </div>

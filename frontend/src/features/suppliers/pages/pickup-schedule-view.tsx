@@ -1,5 +1,4 @@
 import { useState, useEffect, useMemo } from "react";
-import { format } from "date-fns";
 import {
   Archive,
   ArchiveRestore,
@@ -78,6 +77,33 @@ function refId(ref: any): string {
     : String(ref);
 }
 
+/** The current date and time in the Philippines, in the formats the date/time inputs use. */
+function manilaNow() {
+  const now = new Date();
+  return {
+    date: now.toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }),
+    time: now.toLocaleTimeString("en-GB", {
+      timeZone: "Asia/Manila",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }),
+  };
+}
+
+// Both are zero-padded, so comparing the strings compares the moments.
+const isPast = (date: string, time: string) => {
+  const now = manilaNow();
+  return `${date}T${time}` < `${now.date}T${now.time}`;
+};
+
+const showPastTimeWarning = () =>
+  showResult({
+    type: "warning",
+    title: "That time has passed",
+    message: "Choose the current time or a later one.",
+  });
+
 /* ─── Edit modal: owns its own form state ────────────────────────── */
 function EditPickupModal({
   pickup,
@@ -106,9 +132,18 @@ function EditPickupModal({
     String(currentStaff ?? ""),
   );
   const [saving, setSaving] = useState(false);
+  const [timeError, setTimeError] = useState("");
+  // An overdue pickup keeps its old time unless someone changes it.
+  const rescheduled =
+    editDate !== pickup.scheduledDate?.slice(0, 10) ||
+    editTime !== pickup.scheduledTime;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (rescheduled && isPast(editDate, editTime)) {
+      setTimeError("That time has passed. Choose the current time or a later one.");
+      return;
+    }
     setSaving(true);
     try {
       await onSave({
@@ -148,7 +183,11 @@ function EditPickupModal({
             type="date"
             className={fieldClass}
             value={editDate}
-            onChange={(e) => setEditDate(e.target.value)}
+            min={rescheduled ? manilaNow().date : undefined}
+            onChange={(e) => {
+              setEditDate(e.target.value);
+              setTimeError("");
+            }}
             required
           />
         </Field>
@@ -157,11 +196,20 @@ function EditPickupModal({
             type="time"
             className={fieldClass}
             value={editTime}
-            onChange={(e) => setEditTime(e.target.value)}
+            onChange={(e) => {
+              setEditTime(e.target.value);
+              setTimeError("");
+            }}
+            aria-invalid={!!timeError}
             required
           />
         </Field>
       </div>
+      {timeError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {timeError}
+        </p>
+      ) : null}
 
       <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
         <Button
@@ -199,8 +247,8 @@ function staffNoticeLine(notice: StaffNotice) {
 }
 
 export function PickupScheduleView() {
-  const { suppliers } = useSuppliers();
-  const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"));
+  const { suppliers, allSuppliers } = useSuppliers();
+  const [date, setDate] = useState(() => manilaNow().date);
   const [activePickups, setActivePickups] = useState<any[]>([]);
   const [pastPickups, setPastPickups] = useState<any[]>([]);
   const [allActive, setAllActive] = useState<any[]>([]);
@@ -210,7 +258,14 @@ export function PickupScheduleView() {
 
   const [selectedShop, setSelectedShop] = useState("");
   const [assignedTo, setAssignedTo] = useState("");
-  const [time, setTime] = useState("20:00");
+  // The time field follows the clock until someone picks a time themselves.
+  const [chosenTime, setTime] = useState("");
+  const [now, setNow] = useState(manilaNow);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(manilaNow()), 10_000);
+    return () => clearInterval(timer);
+  }, []);
+  const time = chosenTime || now.time;
   const [frequency, setFrequency] = useState("weekly");
   const [submitting, setSubmitting] = useState(false);
   // pickup id -> the action currently running on it (drives the per-row spinner)
@@ -279,17 +334,24 @@ export function PickupScheduleView() {
     }
     if (submitting) return;
 
+    // Read the clock again: an untouched time field means "now".
+    const pickupTime = chosenTime || manilaNow().time;
+    if (isPast(date, pickupTime)) {
+      showPastTimeWarning();
+      return;
+    }
+
     const shopName =
       suppliers.find((s) => s.id === selectedShop)?.shopName ?? "This shop";
     const details = [
       { label: "Shop", value: shopName },
       { label: "Date", value: formatPickupDate(date) },
-      { label: "Time", value: formatPickupTime(time) },
+      { label: "Time", value: formatPickupTime(pickupTime) },
     ];
 
     // Catch duplicates before hitting the server (the route list is for this same date).
     const alreadyScheduled = activePickups.some(
-      (p) => refId(p.supplierId) === selectedShop && p.scheduledTime === time,
+      (p) => refId(p.supplierId) === selectedShop && p.scheduledTime === pickupTime,
     );
     if (alreadyScheduled) {
       showResult({
@@ -307,12 +369,13 @@ export function PickupScheduleView() {
       const result = await pickupsApi.schedule({
         supplierId: selectedShop,
         date,
-        time,
+        time: pickupTime,
         frequency,
         assignedTo: assignedTo || undefined,
       });
       setSelectedShop("");
       setAssignedTo("");
+      setTime("");
       await loadSchedule();
       if (result?.sms?.sent === false) {
         showResult({
@@ -487,8 +550,8 @@ export function PickupScheduleView() {
 
   // Resolve populated vs. raw refs → robust against old records
   const supplierById = useMemo(
-    () => new Map(suppliers.map((s) => [s.id, s])),
-    [suppliers],
+    () => new Map(allSuppliers.map((s) => [s.id, s])),
+    [allSuppliers],
   );
   const staffById = useMemo(
     () => new Map(staffList.map((s) => [s.id ?? s._id, s])),
@@ -505,7 +568,7 @@ export function PickupScheduleView() {
   const deliveredCount = pastPickups.filter(
     (p) => p.status === "delivered",
   ).length;
-  const isToday = date === format(new Date(), "yyyy-MM-dd");
+  const isToday = date === now.date;
 
   // Active pickups on dates other than the one selected above.
   const upcomingPickups = allActive.filter(
@@ -667,6 +730,7 @@ export function PickupScheduleView() {
                 type="date"
                 className={`${fieldClass} h-11 w-full`}
                 value={date}
+                min={now.date}
                 onChange={(e) => setDate(e.target.value)}
                 required
               />

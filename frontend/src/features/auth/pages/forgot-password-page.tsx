@@ -4,7 +4,7 @@ import type { ChangeEvent, FormEvent } from "react";
 import { useNavigate, Link } from "react-router";
 import Logo from "../../../assets/hair2harvest-logo.svg";
 import { toast } from "sonner";
-import { errorMessage } from "@/lib/api";
+import { ApiError, errorMessage } from "@/lib/api";
 import { authApi } from "../auth-api";
 
 const ForgotPasswordPage = () => {
@@ -12,23 +12,28 @@ const ForgotPasswordPage = () => {
   const [email, setEmail] = useState("");
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [error, setError] = useState("");
+  // Set when the problem is the email itself (rejected, deactivated, bad format).
+  const [emailError, setEmailError] = useState("");
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!email) return;
 
     setError("");
+    setEmailError("");
     setIsSubmitted(true);
     try {
-      // The server answers the same whether or not the email has an account.
       await authApi.forgotPassword(email.trim());
-      // Worded neutrally: the server doesn't reveal whether the email has an account.
-      toast.success("If that email has an account, a code is on its way.");
+      toast.success("A code has been sent to your email.");
       navigate("/verify-otp", {
         state: { email: email.trim().toLowerCase(), purpose: "reset" },
       });
     } catch (err) {
-      setError(errorMessage(err));
+      if (err instanceof ApiError && [400, 403, 404].includes(err.status)) {
+        setEmailError(err.message);
+      } else {
+        setError(errorMessage(err));
+      }
       setIsSubmitted(false);
     }
   };
@@ -69,10 +74,22 @@ const ForgotPasswordPage = () => {
               onChange={(e: ChangeEvent<HTMLInputElement>) => {
                 setEmail(e.target.value);
                 if (error) setError("");
+                if (emailError) setEmailError("");
               }}
               required
-              className="w-full px-4 py-[11px] text-[13px] text-[#41431B] bg-white border-2 border-[#E3DBBB] rounded-lg outline-none transition-all duration-300 focus:border-[#AEB784] focus:ring-1 focus:ring-[#AEB784] placeholder:text-gray-400 placeholder:font-light"
+              aria-invalid={!!emailError}
+              aria-describedby={emailError ? "email-error" : undefined}
+              className={`w-full px-4 py-[11px] text-[13px] text-[#41431B] bg-white border-2 rounded-lg outline-none transition-all duration-300 focus:ring-1 placeholder:text-gray-400 placeholder:font-light ${
+                emailError
+                  ? "border-red-400 focus:border-red-500 focus:ring-red-500"
+                  : "border-[#E3DBBB] focus:border-[#AEB784] focus:ring-[#AEB784]"
+              }`}
             />
+            {emailError && (
+              <p id="email-error" role="alert" className="mt-2 text-[12px] text-red-600">
+                {emailError}
+              </p>
+            )}
           </div>
 
           {/* Error Message */}

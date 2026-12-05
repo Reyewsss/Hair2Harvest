@@ -6,6 +6,7 @@ import { WeightLog } from "../../inventory/inventoryModel.js";
 import { recordAudit } from "../../audit/auditController.js";
 import { can } from "../../auth/utils/permissions.js";
 import { sendSms } from "../utils/sms.js";
+import { isImageDataUrl } from "../../../utils/fileCheck.js";
 import { User } from "../../auth/authModel.js";
 import { notifyAssignedStaff } from "./notifyStaff.js";
 
@@ -33,6 +34,14 @@ async function tellStaff({ staffId, supplier, date, time, reason }) {
   return notifyAssignedStaff({ staff, supplier, date, time, reason });
 }
 
+const PAST_MESSAGE = "That time has already passed. Choose the current time or later.";
+// Allows for the moments between filling in the form and the request arriving.
+const PAST_GRACE_MS = 2 * 60_000;
+
+// date "YYYY-MM-DD" and time "HH:mm" are Philippine time (UTC+8, no daylight saving).
+const isPast = (date, time) =>
+  new Date(`${date}T${time}:00+08:00`).getTime() < Date.now() - PAST_GRACE_MS;
+
 const DUPLICATE_MESSAGE =
   "A pickup already exists for this shop at that exact date and time.";
 
@@ -54,10 +63,16 @@ export async function schedulePickup(req, res) {
         .status(400)
         .json({ message: "supplierId, date, and time are required" });
     }
+    if (isPast(date, time)) {
+      return res.status(400).json({ message: PAST_MESSAGE });
+    }
 
     const supplier = await resolveSupplier(supplierId);
     if (!supplier) {
       return res.status(404).json({ message: "Supplier not found" });
+    }
+    if (supplier.archivedAt) {
+      return res.status(400).json({ message: "This shop is archived. Restore it before scheduling." });
     }
 
     const assignedToId = await resolveStaffId(assignedTo);
@@ -112,7 +127,7 @@ export async function schedulePickup(req, res) {
     if (error.code === 11000) {
       return res.status(409).json({ message: DUPLICATE_MESSAGE });
     }
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message: "We couldn't schedule the pickup. Please try again." });
   }
 }
 
@@ -139,6 +154,11 @@ export async function updatePickup(req, res) {
     const before = `${pickup.scheduledDate} at ${pickup.scheduledTime}`;
     const previousStaff = pickup.assignedTo ? String(pickup.assignedTo) : "";
     const timeChanged = pickup.scheduledDate !== date || pickup.scheduledTime !== time;
+
+    // Only a new date/time is checked, so staff can still be reassigned on an overdue pickup.
+    if (timeChanged && isPast(date, time)) {
+      return res.status(400).json({ message: PAST_MESSAGE });
+    }
 
     pickup.scheduledDate = date;
     pickup.scheduledTime = time;
@@ -172,7 +192,7 @@ export async function updatePickup(req, res) {
     if (error.code === 11000) {
       return res.status(409).json({ message: DUPLICATE_MESSAGE });
     }
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message: "We couldn't update the pickup. Please try again." });
   }
 }
 
@@ -209,7 +229,7 @@ export async function deletePickup(req, res) {
     res.status(200).json({ success: true });
   } catch (error) {
     console.error("🚨 PICKUP ERROR:", error);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message: "We couldn't delete the pickup. Please try again." });
   }
 }
 
@@ -246,7 +266,7 @@ export async function archivePickup(req, res) {
     res.status(200).json({ success: true, pickup: await populateOne(pickup._id) });
   } catch (error) {
     console.error("🚨 PICKUP ERROR:", error);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message: "We couldn't archive the pickup. Please try again." });
   }
 }
 
@@ -254,10 +274,13 @@ export async function restorePickup(req, res) {
   try {
     const pickup = await Pickup.findById(req.params.id).populate(
       "supplierId",
-      "shopName code",
+      "shopName code archivedAt",
     );
     if (!pickup) return res.status(404).json({ message: "Pickup not found" });
 
+    if (pickup.supplierId?.archivedAt) {
+      return res.status(400).json({ message: "This shop is archived. Restore the shop first." });
+    }
     if (pickup.status !== "cancelled") {
       return res
         .status(400)
@@ -281,7 +304,7 @@ export async function restorePickup(req, res) {
     res.status(200).json({ success: true, pickup: await populateOne(pickup._id) });
   } catch (error) {
     console.error("🚨 PICKUP ERROR:", error);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message: "We couldn't restore the pickup. Please try again." });
   }
 }
 
@@ -328,7 +351,7 @@ export async function getSchedule(req, res) {
     res.status(200).json({ pickups });
   } catch (error) {
     console.error("🚨 PICKUP ERROR:", error);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message: "We couldn't load the pickup schedule. Please try again." });
   }
 }
 
@@ -364,6 +387,10 @@ export async function updateStatus(req, res) {
     // Staff can only collect pickups assigned to them (or not assigned to anyone yet).
     if (status === "collected" && !canManage && pickup.assignedTo && String(pickup.assignedTo) !== String(req.user._id)) {
       return res.status(403).json({ message: "This pickup is assigned to another staff member." });
+    }
+
+    if (photoUrl && !isImageDataUrl(photoUrl)) {
+      return res.status(400).json({ message: "The proof photo must be a JPG or PNG image." });
     }
 
     // Validate sacks on collection
@@ -430,7 +457,7 @@ export async function updateStatus(req, res) {
     res.status(200).json({ success: true, pickup: populated });
   } catch (error) {
     console.error("🚨 PICKUP ERROR:", error);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message: "We couldn't update the pickup status. Please try again." });
   }
 }
 
@@ -454,6 +481,6 @@ export async function getSupplierPickups(req, res) {
     res.status(200).json({ pickups });
   } catch (error) {
     console.error("🚨 PICKUP ERROR:", error);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message: "We couldn't load the pickup history. Please try again." });
   }
 }

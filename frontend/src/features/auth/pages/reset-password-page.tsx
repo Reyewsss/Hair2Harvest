@@ -16,7 +16,9 @@ const ResetPasswordPage = () => {
     email?: string;
     resetToken?: string;
   } | null;
-  const resetToken = state?.resetToken;
+  // From the code screen it arrives in navigation state; from an emailed link, after the "#".
+  const resetToken =
+    state?.resetToken ?? new URLSearchParams(location.hash.slice(1)).get("token");
 
   const [formData, setFormData] = useState({
     password: "",

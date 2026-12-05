@@ -43,10 +43,10 @@ export function StockView({
 }) {
   const [filter, setFilter] = useState<TypeFilter>("all");
 
-  const { suppliers } = useSuppliers();
+  const { allSuppliers } = useSuppliers();
   const supplierByCode = useMemo(
-    () => new Map(suppliers.map((s) => [String(s.id), s])),
-    [suppliers],
+    () => new Map(allSuppliers.map((s) => [String(s.id), s])),
+    [allSuppliers],
   );
 
   const resolveShopName = (shopId: string | undefined): string => {

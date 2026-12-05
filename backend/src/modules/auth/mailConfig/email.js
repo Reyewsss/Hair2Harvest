@@ -13,13 +13,14 @@ export async function sendOtpEmail({ to, name, code, purpose }) {
   }
   await transporter.sendMail({ from: mailFrom, to, subject, html, text });
 }
-export async function sendFailedAttemptsEmail({ to, name, attempts, lockoutSeconds }) {
-  const { subject, html, text } = failedAttemptsEmail({ name, attempts, lockoutSeconds });
+export async function sendFailedAttemptsEmail({ to, name, attempts, lockoutSeconds, resetUrl, resetMinutes }) {
+  const { subject, html, text } = failedAttemptsEmail({ name, attempts, lockoutSeconds, resetUrl, resetMinutes });
 
   if (!transporter) {
     if (process.env.NODE_ENV === "production") throw new Error("SMTP is not configured");
     console.log(`
 [dev] ${attempts.length} failed sign-ins for ${to}; lockout email not sent (no SMTP)
+${resetUrl ? `Reset link: ${resetUrl}` : ""}
 `);
     return;
   }

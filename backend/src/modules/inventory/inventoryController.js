@@ -6,7 +6,8 @@ export async function listLogs(req, res) {
     const logs = await WeightLog.find().sort({ date: -1, createdAt: -1 }).lean();
     res.status(200).json({ success: true, logs });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    console.error("Couldn't load the inventory records:", error);
+    res.status(500).json({ message: "We couldn't load the inventory records. Please try again." });
   }
 }
 
@@ -25,7 +26,8 @@ export async function getStock(_req, res) {
   try {
     res.json({ onHand: await sacksOnHand() });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    console.error("Couldn't check the stock on hand:", error);
+    res.status(500).json({ message: "We couldn't check the stock on hand. Please try again." });
   }
 }
 
@@ -71,6 +73,7 @@ export async function consumeSacks(req, res) {
 
     res.status(201).json({ log, onHand: onHand - sacks });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    console.error("Couldn't take those sacks out of stock:", error);
+    res.status(500).json({ message: "We couldn't take those sacks out of stock. Please try again." });
   }
 }

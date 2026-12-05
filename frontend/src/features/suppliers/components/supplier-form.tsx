@@ -5,6 +5,8 @@ import "leaflet/dist/leaflet.css";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/button.tsx";
 import {
+  inPhilippines,
+  PH_BOUNDS,
   frequencyOptions,
   statusFromConsent,
   type PickupFrequency,
@@ -57,9 +59,18 @@ function ClickableMarker({
   position: [number, number];
   onChange: (lat: number, lng: number) => void;
 }) {
+  // Returns false (and says why) for a spot outside the country.
+  const choose = (lat: number, lng: number) => {
+    if (!inPhilippines(lat, lng)) {
+      toast.error("The pin must be inside the Philippines.");
+      return false;
+    }
+    onChange(lat, lng);
+    return true;
+  };
   useMapEvents({
     click(e) {
-      onChange(e.latlng.lat, e.latlng.lng);
+      choose(e.latlng.lat, e.latlng.lng);
     },
   });
   return (
@@ -70,7 +81,7 @@ function ClickableMarker({
       eventHandlers={{
         dragend(event) {
           const { lat, lng } = event.target.getLatLng();
-          onChange(lat, lng);
+          if (!choose(lat, lng)) event.target.setLatLng(position); // snap back
         },
       }}
     />
@@ -414,6 +425,9 @@ export function SupplierForm({
                 }}
                 placeholder="e.g. 12 Aurora Blvd"
               />
+              <span className="text-xs font-normal text-muted-foreground">
+                Only Philippine addresses are searched.
+              </span>
               {show("street") && (
                 <span className="text-xs font-normal text-destructive">
                   {show("street")}
@@ -444,7 +458,7 @@ export function SupplierForm({
                       : chosen
                         ? "Auto-located"
                         : street.trim()
-                          ? "Address not found"
+                          ? "Not found in the Philippines"
                           : "Enter a street"}
                 </span>
               </div>
@@ -513,6 +527,9 @@ export function SupplierForm({
                 <MapContainer
                   center={[pinLat, pinLng]}
                   zoom={pinMoved ? 18 : 16}
+                  minZoom={6}
+                  maxBounds={PH_BOUNDS}
+                  maxBoundsViscosity={1}
                   scrollWheelZoom
                   style={{ height: "100%", width: "100%" }}
                 >

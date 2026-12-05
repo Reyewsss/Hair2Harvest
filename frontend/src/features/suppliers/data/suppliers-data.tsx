@@ -56,6 +56,7 @@ export interface Supplier extends SupplierInput {
   review?: "pending" | "approved" | "rejected";
   remarks?: string;
   registeredAt?: string;
+  archivedAt?: string;
 }
 
 export type NewPickupInput = Omit<SupplierPickup, "id">;
@@ -149,3 +150,12 @@ export const defaultReminderMessage = (s: Supplier) => {
   const firstName = s.firstName || s.ownerName?.split(" ")[0] || "there";
   return `Hi ${firstName}, this is a reminder from Hair2Harvest: the next hair pickup at ${s.shopName} is on ${when}. Please have your sacks ready. Thank you!`;
 };
+
+/** A box around the Philippines: [south-west, north-east] as [lat, lng]. Maps can't leave it. */
+export const PH_BOUNDS: [[number, number], [number, number]] = [
+  [4.2, 116.7],
+  [21.3, 127.0],
+];
+
+export const inPhilippines = (lat: number, lng: number) =>
+  lat >= PH_BOUNDS[0][0] && lat <= PH_BOUNDS[1][0] && lng >= PH_BOUNDS[0][1] && lng <= PH_BOUNDS[1][1];

@@ -1,4 +1,5 @@
 import multer from "multer";
+import { contentMatches } from "../../utils/fileCheck.js";
 import path from "path";
 import fs from "fs/promises";
 import { Readable } from "stream";
@@ -33,6 +34,16 @@ export const upload = multer({
     else cb(new Error("Only PDF documents are allowed"), false);
   },
 });
+
+// Turns upload problems (wrong type, too big, not really a PDF) into a clear 400.
+export const handleConsentUpload = (req, res, next) =>
+  upload.single("consentDocument")(req, res, (error) => {
+    const message = error
+      ? error.code === "LIMIT_FILE_SIZE" ? "The consent PDF must be 5 MB or smaller." : "The consent document must be a PDF file."
+      : req.file && !contentMatches(req.file.buffer, "application/pdf") ? "That file isn't a valid PDF." : null;
+    if (message) return res.status(400).json({ success: false, message });
+    next();
+  });
 
 /** Saves an uploaded consent PDF and returns the reference to store in the DB. */
 export const saveConsentDocument = (file) => saveStoredFile(file, "consent_forms", "pdf");

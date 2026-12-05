@@ -34,6 +34,8 @@ const userSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     // Raised on password reset, role change or deactivation to sign the user out everywhere.
     tokenVersion: { type: Number, default: 0 },
+    // Sessions ended by signing out, kept until their token would have expired anyway.
+    revokedSessions: { type: [{ _id: false, id: String, expiresAt: Date }], select: false },
     otp: { type: otpSchema, select: false },
     lastLoginAt: Date,
     // Login lockout: failed password attempts since the last success/lockout.

@@ -70,10 +70,10 @@ export function InventoryContent() {
   const { pickups, loading: loadingPickups } = useActivePickups();
   const canEdit = useCan("inventory:edit");
 
-  const { suppliers } = useSuppliers();
+  const { allSuppliers } = useSuppliers();
   const supplierByCode = useMemo(
-    () => new Map(suppliers.map((s) => [String(s.id), s])),
-    [suppliers],
+    () => new Map(allSuppliers.map((s) => [String(s.id), s])),
+    [allSuppliers],
   );
   const shopName = (shopId?: string): string => {
     if (!shopId) return "Processing site";

@@ -2,9 +2,7 @@
 // Never throws: a failed channel is reported back so the UI can say which one didn't go out.
 import { transporter, mailFrom } from "../../auth/mailConfig/mailConfig.js";
 import { sendSms } from "../utils/sms.js";
-
-const escapeHtml = (value) =>
-  String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+import { details, escapeHtml, layout, note, paragraph } from "../../../utils/emailLayout.js";
 
 const timeLabel = (hhmm) => {
   const [h, m] = String(hhmm ?? "").split(":").map(Number);
@@ -30,20 +28,22 @@ function buildMessages({ staff, supplier, date, time, reason }) {
   }`;
 
   const subject = `${reason === "rescheduled" ? "Pickup rescheduled" : "New pickup assigned"}: ${supplier.shopName}, ${dateLabel(date)}`;
-  const html = `
-  <div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#41431b">
-    <h2 style="margin:0 0 16px">Hair2Harvest</h2>
-    <p>Hi ${escapeHtml(first)},</p>
-    <p>${escapeHtml(lead)}:</p>
-    <table style="font-size:14px;border-collapse:collapse">
-      <tr><td style="padding:4px 12px 4px 0;color:#777">Shop</td><td><strong>${escapeHtml(supplier.shopName)}</strong></td></tr>
-      <tr><td style="padding:4px 12px 4px 0;color:#777">When</td><td>${escapeHtml(when)}</td></tr>
-      ${where ? `<tr><td style="padding:4px 12px 4px 0;color:#777">Address</td><td>${escapeHtml(where)}</td></tr>` : ""}
-      ${supplier.owner ? `<tr><td style="padding:4px 12px 4px 0;color:#777">Owner</td><td>${escapeHtml(supplier.owner)}</td></tr>` : ""}
-      ${supplier.phone ? `<tr><td style="padding:4px 12px 4px 0;color:#777">Contact</td><td>${escapeHtml(supplier.phone)}</td></tr>` : ""}
-    </table>
-    <p style="color:#777;font-size:13px">Open Hair2Harvest to see your full schedule.</p>
-  </div>`;
+  const html = layout({
+    title: reason === "rescheduled" ? "Pickup rescheduled" : "New pickup assigned",
+    preview: `${supplier.shopName} on ${when}`,
+    body: [
+      paragraph(`Hi ${escapeHtml(first)},`),
+      paragraph(`${escapeHtml(lead)}:`),
+      details([
+        ["Shop", supplier.shopName],
+        ["When", when],
+        ["Address", where],
+        ["Owner", supplier.owner],
+        ["Contact", supplier.phone],
+      ]),
+      note("Open Hair2Harvest to see your full schedule."),
+    ].join(""),
+  });
   const text = `Hi ${first},\n\n${lead}:\nShop: ${supplier.shopName}\nWhen: ${when}${where ? `\nAddress: ${where}` : ""}${
     supplier.phone ? `\nContact: ${supplier.phone}` : ""
   }\n`;

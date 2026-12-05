@@ -41,6 +41,7 @@ export const mapBackendToFrontend = (b: any): Supplier => {
     review: b.status,
     remarks: b.remarks || undefined,
     registeredAt: b.createdAt,
+    archivedAt: b.archivedAt || undefined,
     lastReminder: b.lastReminder?.at
       ? { at: b.lastReminder.at, message: b.lastReminder.message || "" }
       : undefined,
@@ -92,6 +93,19 @@ export const suppliersApi = {
 
   delete: async (id: string) => {
     await api(`/suppliers/${id}`, { method: "DELETE" });
+  },
+
+  archive: async (id: string) => {
+    const res = await api<{ supplier: any; archivedPickups: number }>(`/suppliers/${id}/archive`, {
+      method: "PATCH",
+      body: {},
+    });
+    return { supplier: mapBackendToFrontend(res.supplier), archivedPickups: res.archivedPickups };
+  },
+
+  restore: async (id: string) => {
+    const res = await api<{ supplier: any }>(`/suppliers/${id}/restore`, { method: "PATCH", body: {} });
+    return mapBackendToFrontend(res.supplier);
   },
 
   review: async (

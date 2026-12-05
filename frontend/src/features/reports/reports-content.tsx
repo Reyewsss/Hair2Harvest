@@ -9,6 +9,7 @@ import { Skeleton } from "@/shared/ui/skeleton";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -145,14 +146,17 @@ export function ReportsContent({ category }: { category?: string }) {
               <FileDown className="size-4" /> Export
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuLabel>Export this report</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={exportCsv} className="cursor-pointer gap-2">
-                <FileSpreadsheet className="size-4 text-green-600" /> CSV (opens in Excel)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={exportPrint} className="cursor-pointer gap-2">
-                <Printer className="size-4" /> Print / Save as PDF
-              </DropdownMenuItem>
+              {/* Base UI requires a label to sit inside a group, or opening the menu throws. */}
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Export this report</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={exportCsv} className="cursor-pointer gap-2">
+                  <FileSpreadsheet className="size-4 text-green-600" /> CSV (opens in Excel)
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={exportPrint} className="cursor-pointer gap-2">
+                  <Printer className="size-4" /> Print / Save as PDF
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

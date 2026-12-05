@@ -1,6 +1,8 @@
 import express from "express";
 import {
+  archiveSupplier,
   createSupplier,
+  restoreSupplier,
   deleteSupplier,
   sendReminder,
   getSupplier,
@@ -20,7 +22,7 @@ import {
   restorePickup
 } from "./pickupModule/pickupController.js";
 import { verifyToken } from "../auth/middleware/verifyToken.js";
-import { upload } from "./uploadConfig.js";
+import { handleConsentUpload } from "./uploadConfig.js";
 import { requirePermission } from "../auth/middleware/authorize.js";
 
 const router = express.Router();
@@ -43,9 +45,11 @@ router.get("/", listSuppliers);
 // Signed consent forms are personal data: only people who manage suppliers can open them.
 router.get("/:id/consent", edit, getConsentDocument);
 router.get("/:id", getSupplier);
-router.post("/", edit, upload.single("consentDocument"), createSupplier);
+router.post("/", edit, handleConsentUpload, createSupplier);
 router.patch("/:id", edit, updateSupplier);
 router.patch("/:id/review", requirePermission("suppliers:approve"), reviewSupplier);
+router.patch("/:id/archive", edit, archiveSupplier);
+router.patch("/:id/restore", edit, restoreSupplier);
 router.delete("/:id", edit, deleteSupplier);
 router.post("/:id/send-reminder", edit, sendReminder);
 

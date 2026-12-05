@@ -1,29 +1,46 @@
-const escapeHtml = (value) =>
-  String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+import { button, codeBlock, details, escapeHtml, layout, note, paragraph } from "../../../utils/emailLayout.js";
 
 const copy = {
-  login: { subject: "Your Hair2Harvest sign-in code", intro: "Use this code to finish signing in:" },
-  reset: { subject: "Your Hair2Harvest password reset code", intro: "Use this code to reset your password:" },
+  login: {
+    subject: "Your Hair2Harvest sign-in code",
+    title: "Finish signing in",
+    intro: "Use this code to finish signing in:",
+    warning: "If you didn't ask for this, someone may know your password. Tell an administrator and change it.",
+  },
+  reset: {
+    subject: "Your Hair2Harvest password reset code",
+    title: "Reset your password",
+    intro: "Use this code to reset your password:",
+    warning: "If you didn't ask for this, you can ignore this email. Your password stays the same.",
+  },
 };
 
-export function failedAttemptsEmail({ name, attempts, lockoutSeconds }) {
+export function failedAttemptsEmail({ name, attempts, lockoutSeconds, resetUrl, resetMinutes }) {
   const subject = "Hair2Harvest: failed sign-in attempts on your account";
   const rows = attempts.map((a) => ({
-    when: new Date(a.at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "medium" }),
+    when: new Date(a.at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Manila" }),
     ip: a.ip || "unknown",
     device: a.userAgent || "unknown",
   }));
-  const li = rows
-    .map((r) => `<li>${escapeHtml(r.when)} &middot; IP ${escapeHtml(r.ip)} &middot; ${escapeHtml(r.device)}</li>`)
-    .join("");
-  const html = `
-  <div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#41431b">
-    <h2 style="margin:0 0 16px">Hair2Harvest</h2>
-    <p>Hi ${escapeHtml(name)},</p>
-    <p>There were ${rows.length} failed attempts to sign in to your account. Sign-in is locked for ${lockoutSeconds} seconds.</p>
-    <ul style="padding-left:18px;font-size:13px">${li}</ul>
-    <p style="color:#777;font-size:13px">If this was you, wait and try again. If not, someone may be guessing your password: change it and tell an administrator.</p>
-  </div>`;
+  const resetText = resetUrl
+    ? `\n\nReset your password (works once, expires in ${resetMinutes} minutes):\n${resetUrl}`
+    : "";
+  const html = layout({
+    title: "Your account is temporarily locked",
+    preview: `${rows.length} failed sign-in attempts on your account.`,
+    body: [
+      paragraph(`Hi ${escapeHtml(name)},`),
+      paragraph(
+        `There were <strong>${rows.length} failed attempts</strong> to sign in to your account. Sign-in is locked for <strong>${lockoutSeconds} seconds</strong>.`,
+      ),
+      details(rows.map((r) => [r.when, `IP ${r.ip} · ${r.device}`])),
+      resetUrl
+        ? paragraph(`You can set a new password now. The link works once and expires in ${resetMinutes} minutes.`) +
+          button(resetUrl, "Reset my password")
+        : "",
+      note("If this was you, wait and try again. If not, someone may be guessing your password: change it and tell an administrator."),
+    ].join(""),
+  });
   const text = `Hi ${name},
 
 ${rows.length} failed sign-in attempts. Sign-in is locked for ${lockoutSeconds} seconds.
@@ -32,22 +49,18 @@ ${rows
     .map((r) => `${r.when} - IP ${r.ip} - ${r.device}`)
     .join("\n")}
 
-If this wasn't you, change your password and tell an administrator.`;
+If this wasn't you, change your password and tell an administrator.${resetText}`;
   return { subject, html, text };
 }
 
 export function otpEmail({ name, code, purpose, minutes }) {
-  const { subject, intro } = copy[purpose];
-  const html = `
-  <div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#41431b">
-    <h2 style="margin:0 0 16px">Hair2Harvest</h2>
-    <p>Hi ${escapeHtml(name)},</p>
-    <p>${intro}</p>
-    <p style="font-size:32px;letter-spacing:8px;font-weight:700;background:#f5ffdb;padding:16px;text-align:center;border-radius:8px">${code}</p>
-    <p>This code expires in ${minutes} minutes and can be used once.</p>
-    <p style="color:#777;font-size:13px">If you didn't ask for this, someone may know your password. Tell an administrator and change it.</p>
-  </div>`;
-  const text = `Hi ${name},
-\n${intro} ${code}\n\nThis code expires in ${minutes} minutes and can be used once.\nIf you didn't ask for this, tell an administrator.`;
+  const { subject, title, intro, warning } = copy[purpose];
+  const expiry = `This code expires in ${minutes} minute${minutes === 1 ? "" : "s"} and can be used once.`;
+  const html = layout({
+    title,
+    preview: expiry,
+    body: [paragraph(`Hi ${escapeHtml(name)},`), paragraph(intro), codeBlock(code, "Your code"), paragraph(expiry), note(warning)].join(""),
+  });
+  const text = `Hi ${name},\n\n${intro} ${code}\n\n${expiry}\n${warning}`;
   return { subject, html, text };
 }

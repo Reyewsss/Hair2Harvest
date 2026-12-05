@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import Supplier from "./supplierModel.js";
+import { Pickup } from "./pickupModule/pickupModel.js";
 import { recordAudit } from "../audit/auditController.js";
 import { geocodeAddress } from "./utils/geocode.js";
 import { sendSms } from "./utils/sms.js";
@@ -11,6 +12,7 @@ import { supplierRegisteredEmail } from "./mailConfig/emailTemplate.js";
 
 export const TARGET_BARANGAY = "Barangay Novaliches Proper";
 const CONSENT_VERSION = "v1.0-2025-01";
+const ARCHIVED_MESSAGE = "This shop is archived. Restore it first.";
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -34,6 +36,10 @@ function getManualPin(body) {
     ? { lat, lng }
     : null;
 }
+
+// Same box as the maps (PH_BOUNDS in the frontend).
+const inPhilippines = ({ lat, lng }) => lat >= 4.2 && lat <= 21.3 && lng >= 116.7 && lng <= 127.0;
+const OUTSIDE_PH_MESSAGE = "The map pin must be inside the Philippines.";
 
 /* ─── LIST / GET ─────────────────────────────────────────────────────── */
 
@@ -71,7 +77,7 @@ export async function listSuppliers(req, res) {
     res.status(200).json({ success: true, total, page: Number(page), suppliers });
   } catch (error) {
     console.error("Error listing suppliers:", error);
-    res.status(500).json({ success: false, message: "Internal server error" });
+    res.status(500).json({ success: false, message: "We couldn't load the shops. Please try again." });
   }
 }
 
@@ -94,7 +100,7 @@ export async function getConsentDocument(req, res) {
     stream.pipe(res);
   } catch (error) {
     console.error("Error fetching consent document:", error);
-    res.status(500).json({ success: false, message: "Internal server error" });
+    res.status(500).json({ success: false, message: "We couldn't open the consent form. Please try again." });
   }
 }
 
@@ -107,7 +113,7 @@ export async function getSupplier(req, res) {
     res.status(200).json({ success: true, supplier });
   } catch (error) {
     console.error("Error fetching supplier:", error);
-    res.status(500).json({ success: false, message: "Internal server error" });
+    res.status(500).json({ success: false, message: "We couldn't load this shop. Please try again." });
   }
 }
 
@@ -176,6 +182,9 @@ export async function createSupplier(req, res) {
 
     const noPin = wantsNoPin(req.body);
     const manualPin = noPin ? null : getManualPin(req.body);
+    if (manualPin && !inPhilippines(manualPin)) {
+      return res.status(400).json({ success: false, message: OUTSIDE_PH_MESSAGE });
+    }
     const geo = noPin ? {} : (manualPin ?? (await geocodeAddress({ street, unit })));
 
     const last = await Supplier.findOne().sort({ code: -1 }).select("code");
@@ -243,7 +252,13 @@ export async function createSupplier(req, res) {
     res.status(201).json({ success: true, supplier });
   } catch (error) {
     console.error("Error creating supplier:", error);
-    res.status(500).json({ success: false, message: error.message });
+    if (error.code === 11000) {
+      return res.status(409).json({ success: false, message: "A shop with these details already exists." });
+    }
+    if (error.name === "ValidationError") {
+      return res.status(400).json({ success: false, message: "Some shop details are missing or invalid. Please check the form." });
+    }
+    res.status(500).json({ success: false, message: "We couldn't register the shop. Please try again." });
   }
 }
 
@@ -270,6 +285,9 @@ export async function updateSupplier(req, res) {
     const supplier = await findSupplier(req.params.id);
     if (!supplier) {
       return res.status(404).json({ success: false, message: "Supplier not found" });
+    }
+    if (supplier.archivedAt) {
+      return res.status(400).json({ success: false, message: ARCHIVED_MESSAGE });
     }
 
     if (patch.email !== undefined) {
@@ -300,6 +318,9 @@ export async function updateSupplier(req, res) {
 
     const noPin = wantsNoPin(req.body);
     const manualPin = noPin ? null : getManualPin(req.body);
+    if (manualPin && !inPhilippines(manualPin)) {
+      return res.status(400).json({ success: false, message: OUTSIDE_PH_MESSAGE });
+    }
     let pinChangedByAdmin = false;
 
     if (noPin) {
@@ -354,7 +375,7 @@ export async function updateSupplier(req, res) {
     res.status(200).json({ success: true, supplier });
   } catch (error) {
     console.error("Error updating supplier:", error);
-    res.status(500).json({ success: false, message: "Internal server error" });
+    res.status(500).json({ success: false, message: "We couldn't save the shop details. Please try again." });
   }
 }
 
@@ -380,6 +401,9 @@ export async function reviewSupplier(req, res) {
     const supplier = await findSupplier(req.params.id);
     if (!supplier) {
       return res.status(404).json({ success: false, message: "Supplier not found" });
+    }
+    if (supplier.archivedAt) {
+      return res.status(400).json({ success: false, message: ARCHIVED_MESSAGE });
     }
 
     if (supplier.registrationSource === "admin") {
@@ -418,17 +442,96 @@ export async function reviewSupplier(req, res) {
     res.status(200).json({ success: true, supplier: reviewed });
   } catch (error) {
     console.error("Error reviewing supplier:", error);
-    res.status(500).json({ success: false, message: error.message });
+    res.status(500).json({ success: false, message: "We couldn't save the review. Please try again." });
+  }
+}
+
+/* ─── ARCHIVE / RESTORE ──────────────────────────────────────────────── */
+
+export async function archiveSupplier(req, res) {
+  try {
+    const supplier = await findSupplier(req.params.id);
+    if (!supplier) {
+      return res.status(404).json({ success: false, message: "Supplier not found" });
+    }
+    if (supplier.archivedAt) {
+      return res.status(400).json({ success: false, message: "This shop is already archived." });
+    }
+
+    // updateOne, not save(): website shops can lack fields that full validation requires.
+    await Supplier.updateOne(
+      { _id: supplier._id },
+      { $set: { archivedAt: new Date(), archivedBy: req.user?._id } },
+    );
+    // Nobody should be sent to an archived shop: its upcoming pickups move to Archived too.
+    const { modifiedCount } = await Pickup.updateMany(
+      { supplierId: supplier._id, status: "scheduled" },
+      { $set: { status: "cancelled" } },
+    );
+
+    await recordAudit({
+      req,
+      action: "archive",
+      module: "suppliers",
+      item: `${supplier.shopName} (${supplier.code})`,
+      itemId: supplier._id.toString(),
+      remarks: `Supplier archived${modifiedCount ? `; ${modifiedCount} scheduled pickup(s) archived` : ""}`,
+    });
+
+    res.status(200).json({
+      success: true,
+      supplier: await findSupplier(String(supplier._id)),
+      archivedPickups: modifiedCount,
+    });
+  } catch (error) {
+    console.error("Error archiving supplier:", error);
+    res.status(500).json({ success: false, message: "We couldn't archive the shop. Please try again." });
+  }
+}
+
+export async function restoreSupplier(req, res) {
+  try {
+    const supplier = await findSupplier(req.params.id);
+    if (!supplier) {
+      return res.status(404).json({ success: false, message: "Supplier not found" });
+    }
+    if (!supplier.archivedAt) {
+      return res.status(400).json({ success: false, message: "This shop isn't archived." });
+    }
+
+    await Supplier.updateOne(
+      { _id: supplier._id },
+      { $unset: { archivedAt: "", archivedBy: "" } },
+    );
+
+    await recordAudit({
+      req,
+      action: "restore",
+      module: "suppliers",
+      item: `${supplier.shopName} (${supplier.code})`,
+      itemId: supplier._id.toString(),
+      remarks: "Supplier restored from archive",
+    });
+
+    res.status(200).json({ success: true, supplier: await findSupplier(String(supplier._id)) });
+  } catch (error) {
+    console.error("Error restoring supplier:", error);
+    res.status(500).json({ success: false, message: "We couldn't restore the shop. Please try again." });
   }
 }
 
 /* ─── DELETE ─────────────────────────────────────────────────────────── */
+// Permanent, and only for shops that are already archived.
 
 export async function deleteSupplier(req, res) {
   try {
     const supplier = await findSupplier(req.params.id);
     if (!supplier) {
       return res.status(404).json({ success: false, message: "Supplier not found" });
+    }
+
+    if (!supplier.archivedAt) {
+      return res.status(400).json({ success: false, message: "Archive this shop before deleting it." });
     }
 
     const snapshot = {
@@ -449,13 +552,13 @@ export async function deleteSupplier(req, res) {
       module: "suppliers",
       item: `${snapshot.shopName} (${snapshot.code})`,
       itemId: snapshot.id,
-      remarks: "Supplier removed",
+      remarks: "Supplier permanently deleted",
     });
 
     res.status(200).json({ success: true, message: "Supplier deleted" });
   } catch (error) {
     console.error("Error deleting supplier:", error);
-    res.status(500).json({ success: false, message: "Internal server error" });
+    res.status(500).json({ success: false, message: "We couldn't delete the shop. Please try again." });
   }
 }
 
@@ -474,6 +577,9 @@ export async function sendReminder(req, res) {
     const supplier = await findSupplier(req.params.id);
     if (!supplier) {
       return res.status(404).json({ success: false, message: "Supplier not found" });
+    }
+    if (supplier.archivedAt) {
+      return res.status(400).json({ success: false, message: ARCHIVED_MESSAGE });
     }
 
     if (supplier.status !== "approved") {
@@ -514,6 +620,6 @@ export async function sendReminder(req, res) {
     });
   } catch (error) {
     console.error("Error sending reminder:", error);
-    res.status(500).json({ success: false, message: "Internal server error" });
+    res.status(500).json({ success: false, message: "We couldn't send the reminder. Please try again." });
   }
 }

@@ -12,8 +12,9 @@ export const verifyToken = async (req, res, next) => {
     const payload = jwt.verify(token, process.env.JWT_SECRET);
     if (payload.purpose !== "session") return res.status(401).json({ message: "Not authenticated" });
 
-    const user = await User.findById(payload.id);
-    if (!user || !user.isActive || user.tokenVersion !== payload.tv) {
+    const user = await User.findById(payload.id).select("+revokedSessions");
+    const signedOut = user?.revokedSessions?.some((s) => s.id === payload.jti);
+    if (!user || !user.isActive || user.tokenVersion !== payload.tv || signedOut) {
       return res.status(401).json({ message: "Session expired. Please sign in again." });
     }
     req.user = user;

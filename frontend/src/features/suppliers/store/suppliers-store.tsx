@@ -1,4 +1,4 @@
-import { useSyncExternalStore, useEffect, useState } from "react";
+import { useSyncExternalStore, useEffect, useMemo, useState } from "react";
 import { suppliersApi } from "../suppliers-api";
 import type { Supplier } from "../data/suppliers-data";
 
@@ -39,6 +39,10 @@ export function useSuppliers() {
     };
   }, []);
 
+  // Most screens only want live shops; allSuppliers is for naming shops in old records.
+  const active = useMemo(() => list.filter((s) => !s.archivedAt), [list]);
+  const archived = useMemo(() => list.filter((s) => s.archivedAt), [list]);
+
   // 👇 NEW: pull fresh data from the server
   const refresh = async () => {
     setLoading(true);
@@ -64,6 +68,17 @@ export function useSuppliers() {
   const deleteSupplier = async (id: string) => {
     await suppliersApi.delete(id);
     setSuppliers(suppliers.filter((s) => s.id !== id));
+  };
+
+  const archiveSupplier = async (id: string) => {
+    const { supplier, archivedPickups } = await suppliersApi.archive(id);
+    setSuppliers(suppliers.map((s) => (s.id === id ? supplier : s)));
+    return archivedPickups;
+  };
+
+  const restoreSupplier = async (id: string) => {
+    const restored = await suppliersApi.restore(id);
+    setSuppliers(suppliers.map((s) => (s.id === id ? restored : s)));
   };
 
   // 👇 NEW: approve / reject
@@ -103,11 +118,15 @@ export function useSuppliers() {
   };
 
   return {
-    suppliers: list,
+    suppliers: active,
+    archivedSuppliers: archived,
+    allSuppliers: list,
     loading,
     refresh, // 👈 new
     addSupplier,
     updateSupplier,
+    archiveSupplier,
+    restoreSupplier,
     deleteSupplier,
     reviewSupplier, // 👈 new
     setHairType,

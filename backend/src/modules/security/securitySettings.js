@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 export const FIELDS = {
   loginMaxAttempts: { type: "int", min: 3, max: 20, default: 5 },
   loginLockoutSeconds: { type: "int", min: 10, max: 86400, default: 60 },
+  forgotPasswordPerMinute: { type: "int", min: 3, max: 30, default: 5 },
   passwordMinLength: { type: "int", min: 8, max: 64, default: 8 },
   passwordRequireMixedCase: { type: "bool", default: true },
   passwordRequireNumber: { type: "bool", default: true },

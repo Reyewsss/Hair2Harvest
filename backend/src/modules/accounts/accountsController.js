@@ -5,6 +5,7 @@ import { validatePassword } from "../auth/utils/passwordPolicy.js";
 import { checkEmail } from "../auth/utils/emailCheck.js";
 import { recordAudit } from "../audit/auditController.js";
 import { toE164 } from "../suppliers/utils/sms.js";
+import { deleteConsentDocument } from "../suppliers/uploadConfig.js";
 
 const clean = (value) => String(value ?? "").trim();
 const fullName = (first, last) => [first, last].filter(Boolean).join(" ").trim();
@@ -195,7 +196,11 @@ export const deleteAccount = async (req, res) => {
   }
 
   const snapshot = { name: user.name, email: user.email, id: user._id.toString() };
+  const idDocument = user.idDocument;
   await user.deleteOne();
+  // The ID is personal data and goes with the account. Removed after the account, so a failed
+  // delete never leaves an account without its ID; this call logs its own errors.
+  if (idDocument) await deleteConsentDocument(idDocument);
 
   await recordAudit({
     req,
@@ -203,7 +208,7 @@ export const deleteAccount = async (req, res) => {
     module: "accounts",
     item: `${snapshot.name} (${snapshot.email})`,
     itemId: snapshot.id,
-    remarks: "Account deleted",
+    remarks: idDocument ? "Account and its ID document deleted" : "Account deleted",
   });
 
   res.json({ message: "Account deleted." });
@@ -227,6 +232,7 @@ export const listStaff = async (_req, res) => {
       })),
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    console.error("Couldn't load the staff list:", error);
+    res.status(500).json({ message: "We couldn't load the staff list. Please try again." });
   }
 };

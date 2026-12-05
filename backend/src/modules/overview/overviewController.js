@@ -13,9 +13,9 @@ export async function getDashboardData(req, res) {
     const live = { $in: ["scheduled", "collected"] }; // active = scheduled + collected, not yet delivered
     const [totalSuppliers, approvedSuppliers, pendingSuppliers, activePickups, dueToday, overdue, deliveredPickups, totalStaff] =
       await Promise.all([
-        Supplier.countDocuments(),
-        Supplier.countDocuments({ status: "approved" }),
-        Supplier.countDocuments({ status: "pending" }),
+        Supplier.countDocuments({ archivedAt: null }),
+        Supplier.countDocuments({ status: "approved", archivedAt: null }),
+        Supplier.countDocuments({ status: "pending", archivedAt: null }),
         Pickup.countDocuments({ status: live }),
         Pickup.countDocuments({ status: live, scheduledDate: today }),
         Pickup.countDocuments({ status: live, scheduledDate: { $lt: today } }),
@@ -62,6 +62,6 @@ export async function getDashboardData(req, res) {
     });
   } catch (error) {
     console.error("Overview API Error:", error);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message: "We couldn't load the dashboard. Please try again." });
   }
 }

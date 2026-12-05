@@ -79,6 +79,11 @@ const supplierSchema = new mongoose.Schema(
       at: { type: String },
       message: { type: String },
     },
+
+    // ─── Archive ───────────────────────────────────────────────────────
+    // Set when a shop is removed from the Contributors page. Deleting for good is a second step.
+    archivedAt: { type: Date },
+    archivedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true },
 );
