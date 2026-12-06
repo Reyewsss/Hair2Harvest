@@ -19,6 +19,7 @@ const AstrixDashboardDemo = lazy(() => import("../features/overview/data/demo.ts
 const VerifyOtpPage = lazy(() => import("@/features/auth/pages/verify-otp-page.tsx"));
 const ForgotPasswordPage = lazy(() => import("@/features/auth/pages/forgot-password-page.tsx"));
 const ResetPasswordPage = lazy(() => import("@/features/auth/pages/reset-password-page.tsx"));
+const ChangePasswordPage = lazy(() => import("@/features/auth/pages/change-password-page.tsx"));
 const PrivacyPage = lazy(() => import("@/features/privacy/privacy-page.tsx"));
 
 const Loading = () => (
@@ -63,6 +64,7 @@ const App = () => {
           <Route path="/reset-password" element={<ResetPasswordPage />} />
         </Route>
         <Route element={<ProtectedRoute />}>
+          <Route path="/change-password" element={<ChangePasswordPage />} />
           <Route path="/dashboard/*" element={<AstrixDashboardDemo />} />
         </Route>
         <Route path="*" element={<NotFoundScreen />} />

@@ -492,8 +492,11 @@ export function AccountManagementContent() {
     </div>
   );
 
+  // Admins can see Super Admin accounts but not change them (the server refuses it too).
+  const locked = (a: Account) => a.role === "superadmin" && me?.role !== "superadmin";
+
   const roleControl = (a: Account) =>
-    a.id === me?.id ? (
+    a.id === me?.id || locked(a) ? (
       <span className={cn("inline-flex rounded-xl px-2 py-0.5 text-xs font-medium", roleTone[a.role])}>
         {ROLE_LABELS[a.role]}
       </span>
@@ -527,6 +530,8 @@ export function AccountManagementContent() {
   const actions = (a: Account, wrap = false) =>
     a.id === me?.id ? (
       <span className="text-xs text-muted-foreground">-</span>
+    ) : locked(a) ? (
+      <span className="text-xs text-muted-foreground">Super Admin only</span>
     ) : (
       <div className={cn("flex items-center gap-1", wrap ? "flex-wrap" : "flex-nowrap")}>
         <ActionButton icon={IdCard} label="Details" tone="default" disabled={Boolean(pending[a.id])} onClick={() => editDetails(a)} />

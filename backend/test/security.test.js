@@ -312,3 +312,47 @@ test("staff get the notices they chose, and nothing else", async () => {
   const never = await send(undefined); // accounts that never chose still get both
   assert.deepEqual([never.sms.skipped, never.email.skipped], [undefined, undefined]);
 });
+
+/* ── Admin-chosen passwords ── */
+test("until the password is replaced, only the change-password calls work", async () => {
+  const user = fakeUser({ mustChangePassword: true });
+  const { value } = session(user);
+  const attempt = async (stored, url) => {
+    User.findById = () => query(stored);
+    const res = fakeRes();
+    let passed = false;
+    await verifyToken(fakeReq({ cookies: { h2h_token: value }, originalUrl: url }), res, () => (passed = true));
+    return passed ? 200 : [res.statusCode, res.body.code];
+  };
+  for (const url of ["/api/accounts", "/api/suppliers?x=1", "/api/inventory", "/api/overview", "/api/auth/avatar"]) {
+    assert.deepEqual(await attempt(user, url), [403, "PASSWORD_CHANGE_REQUIRED"], url);
+  }
+  for (const url of ["/api/auth/me", "/api/auth/change-password", "/api/auth/password-policy"]) {
+    assert.equal(await attempt(user, url), 200, url);
+  }
+  assert.equal(await attempt({ ...user, mustChangePassword: false }, "/api/accounts"), 200);
+});
+
+/* ── Super Admins are visible to Admins but can't be changed by them ── */
+test("an Admin can't change a Super Admin's role, details, password or status", async () => {
+  const target = fakeUser({ role: "superadmin" });
+  User.findById = () => query(target);
+  const admin = { id: "other", role: "admin" };
+  for (const body of [{ role: "staff" }, { isActive: false }, { password: "Str0ng!Password" }, { firstName: "X" }]) {
+    const res = fakeRes();
+    await updateAccount(fakeReq({ user: admin, params: { id: target.id }, body }), res);
+    assert.equal(res.statusCode, 403, JSON.stringify(body));
+  }
+  assert.equal(target.role, "superadmin");
+});
+
+test("the account list includes Super Admins for everyone who manages accounts", async () => {
+  const { listAccounts } = await import("../src/modules/accounts/accountsController.js");
+  const asked = [];
+  User.find = (...args) => {
+    asked.push(args);
+    return { select() { return this; }, sort: async () => [] };
+  };
+  for (const role of ["admin", "superadmin"]) await listAccounts(fakeReq({ user: { role } }), fakeRes());
+  assert.deepEqual(asked, [[], []]); // no filter
+});

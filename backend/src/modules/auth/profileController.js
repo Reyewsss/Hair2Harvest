@@ -103,6 +103,7 @@ export const changePassword = async (req, res) => {
   }
 
   user.password = newPassword;
+  user.mustChangePassword = false; // they chose this one themselves
   user.tokenVersion += 1; // signs out every other device...
   await user.save();
   generateTokenAndSetCookie(res, user); // ...but keeps this one signed in

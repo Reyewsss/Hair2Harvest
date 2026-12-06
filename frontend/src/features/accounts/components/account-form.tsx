@@ -282,8 +282,8 @@ export function AccountForm({
           <FieldError>{errors.confirm}</FieldError>
         </label>
         <p className="text-xs text-muted-foreground">
-          Share the password with them privately. They can change it with
-          "Forgot password" on the sign-in screen.
+          Share the password with them privately. They will be asked to choose
+          their own the first time they sign in.
         </p>
       </div>
       <footer className="flex justify-end gap-2 border-t px-5 py-4">

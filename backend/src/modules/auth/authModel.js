@@ -40,6 +40,9 @@ const userSchema = new mongoose.Schema(
     },
     role: { type: String, enum: ROLES, default: "staff", required: true },
     isActive: { type: Boolean, default: true },
+    // True while the password is one an administrator chose. The person must set their own
+    // before anything else works (enforced in verifyToken). Existing accounts are unaffected.
+    mustChangePassword: { type: Boolean, default: false },
     // Raised on password reset, role change or deactivation to sign the user out everywhere.
     tokenVersion: { type: Number, default: 0 },
     // Sessions ended by signing out, kept until their token would have expired anyway.
@@ -88,6 +91,7 @@ userSchema.methods.toSafeJSON = function () {
     reminderChannels: { sms: this.reminderChannels?.sms !== false, email: this.reminderChannels?.email !== false },
     role: this.role,
     isActive: this.isActive,
+    mustChangePassword: Boolean(this.mustChangePassword),
     lastLoginAt: this.lastLoginAt ?? null,
     createdAt: this.createdAt,
   };

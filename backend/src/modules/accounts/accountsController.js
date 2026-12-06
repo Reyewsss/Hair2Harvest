@@ -48,6 +48,8 @@ const findTarget = async (req, res) => {
 };
 
 export const listAccounts = async (_req, res) => {
+  // Everyone who manages accounts sees every account. Super Admin accounts are read-only for Admins
+  // (changing or deleting one is refused in updateAccount, deleteAccount and the ID file routes).
   // Profile photos are left out of normal queries, so ask for them here.
   const users = await User.find().select("+avatar").sort({ createdAt: -1 });
   res.json({ accounts: users.map((u) => ({ ...u.toSafeJSON(), avatar: u.avatar ?? null })) });
@@ -81,6 +83,7 @@ export const createAccount = async (req, res) => {
     phone: phone || undefined,
     role,
     password,
+    mustChangePassword: true, // the admin chose this password, so the person must replace it
     createdBy: req.user.id,
   });
 
@@ -164,6 +167,8 @@ export const updateAccount = async (req, res) => {
     const problem = validatePassword(password);
     if (problem) return res.status(400).json({ message: problem });
     user.password = password;
+    // Someone else chose it, so they must replace it (not when an admin sets their own).
+    if (!isSelf) user.mustChangePassword = true;
     invalidateSessions = true;
     changes.push("password changed by admin");
   }

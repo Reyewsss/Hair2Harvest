@@ -46,6 +46,12 @@ const SECTIONS: { title: string; entries: Entry[] }[] = [
         tested: "Account data is checked to contain no password. The hashing itself was reviewed in code.",
       },
       {
+        threat: "A password an administrator chose stays in use",
+        control: "New accounts, and accounts whose password an admin sets, must choose their own password before anything else works. The server refuses every other request until then.",
+        check: "automated",
+        tested: "Other requests are refused with a password-change message, the allowed ones work, and changing the password lifts it.",
+      },
+      {
         threat: "A stolen password is used to sign in",
         control: "Super Admins, Admins and Operators also enter an emailed code. Staff can be required to as well.",
         check: "partial",
@@ -181,7 +187,7 @@ export function SecurityDocument() {
         <h2 className="font-semibold">How testing was done</h2>
         <p className="mt-1 text-muted-foreground">
           Automated tests are in <code>backend/test/security.test.js</code> and run with <code>npm test</code> in the backend
-          folder. They use made-up data, with the database, email and SMS switched off. Last run {LAST_RUN}: all 20 tests passed.
+          folder. They use made-up data, with the database, email and SMS switched off. Last run {LAST_RUN}: all 23 tests passed.
           They check the code, not the live deployment.
         </p>
         <p className="mt-2 text-muted-foreground">

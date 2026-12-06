@@ -16,6 +16,9 @@ export function ProtectedRoute() {
   if (loading) return <Checking />;
   if (!user)
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  // A password an administrator chose has to be replaced first; the server enforces this too.
+  if (user.mustChangePassword && location.pathname !== "/change-password") return <Navigate to="/change-password" replace />;
+  if (!user.mustChangePassword && location.pathname === "/change-password") return <Navigate to="/dashboard" replace />;
   return <Outlet />;
 }
 

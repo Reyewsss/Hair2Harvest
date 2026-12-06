@@ -10,6 +10,8 @@ export interface AuthUser {
   firstName?: string;
   lastName?: string;
   isActive?: boolean;
+  /** True until the person replaces the password an administrator gave them. */
+  mustChangePassword?: boolean;
   phone?: string;
   /** How this person is told about pickups. */
   reminderChannels?: { sms: boolean; email: boolean };

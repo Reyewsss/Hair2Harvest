@@ -299,6 +299,7 @@ export const resetPassword = async (req, res) => {
   }
 
   user.password = newPassword;
+  user.mustChangePassword = false;
   user.tokenVersion += 1; // signs out everywhere, single-use token
   user.otp = undefined;
   // A new password lifts any lockout, so the owner can sign in right away.
