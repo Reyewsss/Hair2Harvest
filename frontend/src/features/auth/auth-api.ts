@@ -10,6 +10,9 @@ export interface AuthUser {
   firstName?: string;
   lastName?: string;
   isActive?: boolean;
+  phone?: string;
+  /** How this person is told about pickups. */
+  reminderChannels?: { sms: boolean; email: boolean };
   lastLoginAt?: string | null;
   createdAt?: string;
 }
@@ -43,6 +46,8 @@ export const authApi = {
   // Self-service profile
   updateProfile: (firstName: string, lastName: string) =>
     api<{ user: AuthUser }>("/auth/profile", { method: "PATCH", body: { firstName, lastName } }),
+  updateReminderChannels: (channels: { sms: boolean; email: boolean }) =>
+    api<{ user: AuthUser }>("/auth/reminder-channels", { method: "PATCH", body: channels }).then((r) => r.user),
   changePassword: (currentPassword: string, newPassword: string) =>
     api<{ message: string }>("/auth/change-password", { body: { currentPassword, newPassword } }),
   activity: () => api<{ entries: ActivityEntry[] }>("/auth/activity").then((r) => r.entries),

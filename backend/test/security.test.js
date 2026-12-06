@@ -297,3 +297,18 @@ test("an audit entry cannot be edited or deleted one at a time", async () => {
   await assert.rejects(Audit.updateOne({}, { remarks: "changed" }), /cannot be modified or deleted/);
   await assert.rejects(Audit.deleteOne({}), /cannot be modified or deleted/);
 });
+
+/* ── Pickup notification choices ── */
+test("staff get the notices they chose, and nothing else", async () => {
+  const { notifyAssignedStaff } = await import("../src/modules/suppliers/pickupModule/notifyStaff.js");
+  const shop = { shopName: "Test Cuts", street: "1 St", barangay: "B" };
+  const send = (reminderChannels) =>
+    notifyAssignedStaff({ staff: { name: "S", email: "s@example.test", phone: "+639171234567", reminderChannels }, supplier: shop, date: "2026-12-07", time: "10:00", reason: "reminder" });
+
+  const emailOnly = await send({ sms: false, email: true });
+  assert.deepEqual([emailOnly.sms.skipped, emailOnly.email.sent], [true, true]);
+  const smsOnly = await send({ sms: true, email: false });
+  assert.deepEqual([smsOnly.email.skipped, smsOnly.email.sent], [true, false]);
+  const never = await send(undefined); // accounts that never chose still get both
+  assert.deepEqual([never.sms.skipped, never.email.skipped], [undefined, undefined]);
+});

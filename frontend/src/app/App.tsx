@@ -1,11 +1,7 @@
 // App.tsx
+import { lazy, Suspense } from "react";
 import { Routes, Route, Navigate, Link, useLocation } from "react-router";
 import LoginPage from "../features/auth/pages/login-page.tsx";
-import AstrixDashboardDemo from "../features/overview/data/demo.tsx";
-import VerifyOtpPage from "@/features/auth/pages/verify-otp-page.tsx";
-import ForgotPasswordPage from "@/features/auth/pages/forgot-password-page.tsx";
-import ResetPasswordPage from "@/features/auth/pages/reset-password-page.tsx";
-import PrivacyPage from "@/features/privacy/privacy-page.tsx";
 import { AuthProvider } from "@/features/auth/context/auth-context.tsx";
 import {
   ProtectedRoute,
@@ -15,6 +11,21 @@ import { ModalHost } from "@/shared/ui/modal.tsx";
 import { Toaster } from "@/shared/ui/toaster.tsx";
 import { NotFound } from "@/shared/ui/not-found.tsx";
 import { Button } from "@/shared/ui/button";
+import { ChunkErrorBoundary } from "@/shared/ui/chunk-error-boundary";
+import { PageSkeleton } from "@/shared/ui/page-skeleton";
+
+// Everything except the sign-in page loads when it is needed.
+const AstrixDashboardDemo = lazy(() => import("../features/overview/data/demo.tsx"));
+const VerifyOtpPage = lazy(() => import("@/features/auth/pages/verify-otp-page.tsx"));
+const ForgotPasswordPage = lazy(() => import("@/features/auth/pages/forgot-password-page.tsx"));
+const ResetPasswordPage = lazy(() => import("@/features/auth/pages/reset-password-page.tsx"));
+const PrivacyPage = lazy(() => import("@/features/privacy/privacy-page.tsx"));
+
+const Loading = () => (
+  <div className="astrix-dashboard min-h-screen bg-background">
+    <PageSkeleton variant="cards" />
+  </div>
+);
 
 // Unknown top-level URL. .astrix-dashboard gives it the dashboard palette outside the layout;
 // "/" sends signed-in users to the dashboard and everyone else to the login page.
@@ -39,6 +50,8 @@ const App = () => {
     <AuthProvider>
       <ModalHost />
       <Toaster />
+      <ChunkErrorBoundary>
+      <Suspense fallback={<Loading />}>
       <Routes>
         {/* Readable by anyone, signed in or not. */}
         <Route path="/privacy" element={<PrivacyPage />} />
@@ -54,6 +67,8 @@ const App = () => {
         </Route>
         <Route path="*" element={<NotFoundScreen />} />
       </Routes>
+      </Suspense>
+      </ChunkErrorBoundary>
     </AuthProvider>
   );
 };

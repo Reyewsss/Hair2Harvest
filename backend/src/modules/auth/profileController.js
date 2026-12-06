@@ -70,6 +70,21 @@ export const removeAvatar = async (req, res) => {
   res.json({ message: "Photo removed." });
 };
 
+/** PATCH /auth/reminder-channels  { sms, email } - how to be told about pickups */
+export const updateReminderChannels = async (req, res) => {
+  const { sms, email } = req.body ?? {};
+  if (typeof sms !== "boolean" || typeof email !== "boolean") {
+    return res.status(400).json({ message: "Choose how you want to be notified." });
+  }
+  if (!sms && !email) return res.status(400).json({ message: "Keep at least one way to be notified." });
+
+  const user = req.user;
+  user.reminderChannels = { sms, email };
+  await user.save();
+  await auditPhoto(req, `Pickup notifications: ${[sms && "SMS", email && "email"].filter(Boolean).join(" and ")}`);
+  res.json({ user: user.toSafeJSON() });
+};
+
 /** POST /auth/change-password  { currentPassword, newPassword } */
 export const changePassword = async (req, res) => {
   const { currentPassword, newPassword } = req.body ?? {};

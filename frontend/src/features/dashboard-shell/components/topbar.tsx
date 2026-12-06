@@ -53,7 +53,7 @@ export function DashboardTopbar() {
     lastSeen,
     markAllSeen,
     refresh: refreshAudit,
-  } = useAuditNotifications(8, { excludeModule: "security" }); // shown under the shield instead
+  } = useAuditNotifications(8, { excludeModule: "security", enabled: isAdminRole(user?.role) }); // security changes show under the shield instead
 
   const openMobileSearch = () => {
     setIsMobileSearchOpen(true);
@@ -152,107 +152,110 @@ export function DashboardTopbar() {
             {/* Only admins may read the audit log these come from. */}
             {isAdminRole(user?.role) ? <SecurityNotifications /> : null}
 
-            <DropdownMenu
-              onOpenChange={(open) => {
-                if (open) {
-                  refreshAudit();
-                } else if (unreadCount > 0) {
-                  // Mark as seen on close so the "new" highlight stays visible while open.
-                  markAllSeen();
-                }
-              }}
-            >
-              <DropdownMenuTrigger
-                type="button"
-                className={buttonVariants({
-                  variant: "secondary",
-                  size: "icon-lg",
-                  className: "size-10",
-                })}
-                aria-label={
-                  unreadCount > 0
-                    ? `Notifications (${unreadCount} new)`
-                    : "Notifications"
-                }
+            {/* The bell lists the activity log, which only admins may read. */}
+            {isAdminRole(user?.role) ? (
+              <DropdownMenu
+                onOpenChange={(open) => {
+                  if (open) {
+                    refreshAudit();
+                  } else if (unreadCount > 0) {
+                    // Mark as seen on close so the "new" highlight stays visible while open.
+                    markAllSeen();
+                  }
+                }}
               >
-                <span className="relative">
-                  <BellIcon className="size-5" />
-                  {unreadCount > 0 ? (
-                    <span className="absolute top-0 right-0.5 size-2 rounded-full bg-destructive" />
-                  ) : null}
-                </span>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="center"
-                className="astrix-dashboard w-78"
-              >
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel className="flex items-center justify-between">
-                    <span>Notifications</span>
-                    {unreadCount > 0 ? (
-                      <span className="rounded-full bg-destructive px-2 py-0.5 text-xs font-medium text-white">
-                        {unreadCount} new
-                      </span>
-                    ) : null}
-                  </DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-
-                  {isAuditLoading && auditEntries.length === 0 ? (
-                    <ListSkeleton rows={3} className="px-2 py-3" />
-                  ) : auditError && auditEntries.length === 0 ? (
-                    <p className="px-2 py-4 text-center text-sm text-muted-foreground">
-                      {auditError}
-                    </p>
-                  ) : auditEntries.length === 0 ? (
-                    <p className="px-2 py-4 text-center text-sm text-muted-foreground">
-                      No recent activity
-                    </p>
-                  ) : (
-                    <div className="max-h-96 overflow-y-auto">
-                      {auditEntries.map((entry) => {
-                        const isNew =
-                          new Date(entry.createdAt).getTime() > lastSeen;
-                        return (
-                          <DropdownMenuItem
-                            key={entry._id}
-                            className="min-w-0 items-start gap-2 py-2"
-                          >
-                            <span
-                              className={`mt-1.5 size-2 shrink-0 rounded-full ${
-                                isNew ? "bg-destructive" : "bg-transparent"
-                              }`}
-                              aria-hidden
-                            />
-                            <div className="min-w-0">
-                              <p className="font-medium">
-                                {entry.action}
-                                <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                                  · {entry.module}
-                                </span>
-                              </p>
-                              <p className="truncate text-sm text-muted-foreground">
-                                {entry.user} — {entry.item}
-                                {entry.remarks ? ` (${entry.remarks})` : ""}
-                              </p>
-                              <p className="mt-1 text-xs text-muted-foreground/60">
-                                {formatRelativeTime(entry.createdAt)}
-                              </p>
-                            </div>
-                          </DropdownMenuItem>
-                        );
-                      })}
-                    </div>
-                  )}
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className="justify-center hover:underline focus:bg-transparent"
-                  onClick={scrollToAuditTrail}
+                <DropdownMenuTrigger
+                  type="button"
+                  className={buttonVariants({
+                    variant: "secondary",
+                    size: "icon-lg",
+                    className: "size-10",
+                  })}
+                  aria-label={
+                    unreadCount > 0
+                      ? `Notifications (${unreadCount} new)`
+                      : "Notifications"
+                  }
                 >
-                  View all
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                  <span className="relative">
+                    <BellIcon className="size-5" />
+                    {unreadCount > 0 ? (
+                      <span className="absolute top-0 right-0.5 size-2 rounded-full bg-destructive" />
+                    ) : null}
+                  </span>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="center"
+                  className="astrix-dashboard w-78"
+                >
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className="flex items-center justify-between">
+                      <span>Notifications</span>
+                      {unreadCount > 0 ? (
+                        <span className="rounded-full bg-destructive px-2 py-0.5 text-xs font-medium text-white">
+                          {unreadCount} new
+                        </span>
+                      ) : null}
+                    </DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+
+                    {isAuditLoading && auditEntries.length === 0 ? (
+                      <ListSkeleton rows={3} className="px-2 py-3" />
+                    ) : auditError && auditEntries.length === 0 ? (
+                      <p className="px-2 py-4 text-center text-sm text-muted-foreground">
+                        {auditError}
+                      </p>
+                    ) : auditEntries.length === 0 ? (
+                      <p className="px-2 py-4 text-center text-sm text-muted-foreground">
+                        No recent activity
+                      </p>
+                    ) : (
+                      <div className="max-h-96 overflow-y-auto">
+                        {auditEntries.map((entry) => {
+                          const isNew =
+                            new Date(entry.createdAt).getTime() > lastSeen;
+                          return (
+                            <DropdownMenuItem
+                              key={entry._id}
+                              className="min-w-0 items-start gap-2 py-2"
+                            >
+                              <span
+                                className={`mt-1.5 size-2 shrink-0 rounded-full ${
+                                  isNew ? "bg-destructive" : "bg-transparent"
+                                }`}
+                                aria-hidden
+                              />
+                              <div className="min-w-0">
+                                <p className="font-medium">
+                                  {entry.action}
+                                  <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                                    · {entry.module}
+                                  </span>
+                                </p>
+                                <p className="truncate text-sm text-muted-foreground">
+                                  {entry.user} — {entry.item}
+                                  {entry.remarks ? ` (${entry.remarks})` : ""}
+                                </p>
+                                <p className="mt-1 text-xs text-muted-foreground/60">
+                                  {formatRelativeTime(entry.createdAt)}
+                                </p>
+                              </div>
+                            </DropdownMenuItem>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="justify-center hover:underline focus:bg-transparent"
+                    onClick={scrollToAuditTrail}
+                  >
+                    View all
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
           </div>
         </>
       )}

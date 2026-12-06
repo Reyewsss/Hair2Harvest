@@ -8,7 +8,7 @@ import { ADMIN_ROLES } from "../../auth/utils/permissions.js";
 import { recordAudit } from "../../audit/auditController.js";
 import { transporter, mailFrom } from "../../auth/mailConfig/mailConfig.js";
 import { details, escapeHtml, layout, note, paragraph } from "../../../utils/emailLayout.js";
-import { notifyAssignedStaff, whenLabel } from "./notifyStaff.js";
+import { channelWord, notifyAssignedStaff, whenLabel } from "./notifyStaff.js";
 
 const HOUR = 3_600_000;
 const OVERDUE_AFTER_MS = 30 * 60_000;
@@ -42,7 +42,7 @@ async function claim(pickup, field, key) {
 }
 
 async function remindStaff(pickup) {
-  const staff = await User.findById(pickup.assignedTo).select("name firstName email phone isActive").lean();
+  const staff = await User.findById(pickup.assignedTo).select("name firstName email phone isActive reminderChannels").lean();
   if (!staff || staff.isActive === false) return false;
   // A new date, time or assignee gets its own reminder.
   const key = `${pickup.scheduledDate} ${pickup.scheduledTime} ${pickup.assignedTo}`;
@@ -60,7 +60,7 @@ async function remindStaff(pickup) {
     module: "pickups",
     item: shopLabel(pickup),
     itemId: String(pickup._id),
-    remarks: `Reminded ${staff.name} (SMS ${result.sms.sent ? "sent" : "failed"}, email ${result.email.sent ? "sent" : "failed"})`,
+    remarks: `Reminded ${staff.name} (SMS ${channelWord(result.sms)}, email ${channelWord(result.email)})`,
   });
   return true;
 }

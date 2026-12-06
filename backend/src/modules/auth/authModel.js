@@ -32,6 +32,12 @@ const userSchema = new mongoose.Schema(
     avatar: { type: String, select: false },
     // Optional staff ID (private file reference; never sent to the browser as-is).
     idDocument: { type: String },
+    // How this person wants to hear about pickups. Accounts from before this existed have neither
+    // field, so "not false" (not "true") is what counts as on.
+    reminderChannels: {
+      sms: { type: Boolean, default: true },
+      email: { type: Boolean, default: true },
+    },
     role: { type: String, enum: ROLES, default: "staff", required: true },
     isActive: { type: Boolean, default: true },
     // Raised on password reset, role change or deactivation to sign the user out everywhere.
@@ -79,6 +85,7 @@ userSchema.methods.toSafeJSON = function () {
     email: this.email,
     phone: this.phone ?? "",
     hasIdDocument: Boolean(this.idDocument),
+    reminderChannels: { sms: this.reminderChannels?.sms !== false, email: this.reminderChannels?.email !== false },
     role: this.role,
     isActive: this.isActive,
     lastLoginAt: this.lastLoginAt ?? null,

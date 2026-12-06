@@ -233,17 +233,18 @@ function EditPickupModal({
   );
 }
 
-type Channel = { sent: boolean; error?: string };
+type Channel = { sent: boolean; skipped?: boolean; error?: string };
 type StaffNotice = { sms: Channel; email: Channel } | null | undefined;
 
 /** One line saying how the assigned staff member was told, or null when nobody was assigned. */
 function staffNoticeLine(notice: StaffNotice) {
   if (!notice) return null;
-  const parts = [
-    notice.sms.sent ? "SMS sent" : `SMS not sent (${notice.sms.error ?? "unknown error"})`,
-    notice.email.sent ? "email sent" : `email not sent (${notice.email.error ?? "unknown error"})`,
-  ];
-  return { ok: notice.sms.sent && notice.email.sent, text: `Assigned staff: ${parts.join(", ")}.` };
+  // "skipped" means the staff member chose not to get that kind of message, which isn't a failure.
+  const describe = (channel: Channel, name: string) =>
+    channel.skipped ? `${name} off (their choice)` : channel.sent ? `${name} sent` : `${name} not sent (${channel.error ?? "unknown error"})`;
+  const parts = [describe(notice.sms, "SMS"), describe(notice.email, "email")];
+  const fine = (channel: Channel) => channel.sent || channel.skipped;
+  return { ok: fine(notice.sms) && fine(notice.email), text: `Assigned staff: ${parts.join(", ")}.` };
 }
 
 export function PickupScheduleView() {

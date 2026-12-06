@@ -4,7 +4,7 @@ import { asyncHandler as h } from "../../middleware/asyncHandler.js";
 import { verifyToken } from "./middleware/verifyToken.js";
 import { passwordPolicy } from "./utils/passwordPolicy.js";
 import { forgotPassword, login, logout, me, resendOtp, resetPassword, verifyOtp } from "./authController.js";
-import { changePassword, getAvatar, myActivity, removeAvatar, setAvatar, updateProfile } from "./profileController.js";
+import { changePassword, getAvatar, myActivity, removeAvatar, setAvatar, updateProfile, updateReminderChannels } from "./profileController.js";
 
 const router = Router();
 
@@ -21,6 +21,7 @@ router.get("/password-policy", h(verifyToken), (_req, res) => res.json(passwordP
 
 // Self-service profile (the signed-in user only).
 router.patch("/profile", h(verifyToken), h(updateProfile));
+router.patch("/reminder-channels", h(verifyToken), h(updateReminderChannels));
 router.get("/avatar", h(verifyToken), h(getAvatar));
 router.put("/avatar", h(verifyToken), h(setAvatar));
 router.delete("/avatar", h(verifyToken), h(removeAvatar));

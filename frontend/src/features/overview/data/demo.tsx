@@ -1,10 +1,5 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import DashboardLayout from "../../dashboard-shell/dashboard-layout";
-import { AccountManagementContent } from "../../accounts/accounts-content";
-import { SecurityContent } from "../../security/security-content";
-import { SecurityDocument } from "../../security/security-document";
-import { ReportsContent } from "../../reports/reports-content";
-import { DashboardContent } from "../dashboard-content";
 import {
   DashboardNavigationProvider,
   useDashboardNavigation,
@@ -14,22 +9,31 @@ import {
 } from "../../dashboard-shell/components/navigation";
 import { NotFound } from "@/shared/ui/not-found";
 import { Button } from "@/shared/ui/button";
-import { ProfilePage } from "@/features/profile/profile-page";
 import { ThemeProvider } from "../../dashboard-shell/components/theme-provider";
-import { InventoryContent } from "@/features/inventory/pages/inventory-content";
-import { InventoryViewPage } from "@/features/inventory/pages/inventory-view-page";
-import { MachineContent } from "@/features/machine/pages/machine-content.tsx";
-import { CompostingContent } from "@/features/composting/pages/composting-content";
-import { SuppliersContent } from "@/features/suppliers/pages/suppliers-content.tsx";
-import { SupplierProfilePage } from "@/features/suppliers/pages/supplier-profile-page.tsx";
 import { useAuth } from "@/features/auth/context/auth-context";
 
-import { PickupScheduleView } from "@/features/suppliers/pages/pickup-schedule-view";
-import { PickupTrackingView } from "@/features/suppliers/pages/pickup-tracking-view";
 
 // 👇 These two imports fix the error
 import { canAccessPath } from "@/features/auth/permissions";
 import { AccessDenied } from "@/features/auth/access-denied";
+import { PageSkeleton } from "@/shared/ui/page-skeleton";
+import { ChunkErrorBoundary } from "@/shared/ui/chunk-error-boundary";
+
+// Each page is fetched when it is first opened, so the first load stays small.
+const AccountManagementContent = lazy(() => import("../../accounts/accounts-content").then((m) => ({ default: m.AccountManagementContent })));
+const SecurityContent = lazy(() => import("../../security/security-content").then((m) => ({ default: m.SecurityContent })));
+const SecurityDocument = lazy(() => import("../../security/security-document").then((m) => ({ default: m.SecurityDocument })));
+const ReportsContent = lazy(() => import("../../reports/reports-content").then((m) => ({ default: m.ReportsContent })));
+const DashboardContent = lazy(() => import("../dashboard-content").then((m) => ({ default: m.DashboardContent })));
+const ProfilePage = lazy(() => import("@/features/profile/profile-page").then((m) => ({ default: m.ProfilePage })));
+const InventoryContent = lazy(() => import("@/features/inventory/pages/inventory-content").then((m) => ({ default: m.InventoryContent })));
+const InventoryViewPage = lazy(() => import("@/features/inventory/pages/inventory-view-page").then((m) => ({ default: m.InventoryViewPage })));
+const MachineContent = lazy(() => import("@/features/machine/pages/machine-content.tsx").then((m) => ({ default: m.MachineContent })));
+const CompostingContent = lazy(() => import("@/features/composting/pages/composting-content").then((m) => ({ default: m.CompostingContent })));
+const SuppliersContent = lazy(() => import("@/features/suppliers/pages/suppliers-content.tsx").then((m) => ({ default: m.SuppliersContent })));
+const SupplierProfilePage = lazy(() => import("@/features/suppliers/pages/supplier-profile-page.tsx").then((m) => ({ default: m.SupplierProfilePage })));
+const PickupScheduleView = lazy(() => import("@/features/suppliers/pages/pickup-schedule-view").then((m) => ({ default: m.PickupScheduleView })));
+const PickupTrackingView = lazy(() => import("@/features/suppliers/pages/pickup-tracking-view").then((m) => ({ default: m.PickupTrackingView })));
 
 function DashboardRoute() {
   const { pathname } = useDashboardNavigation();
@@ -82,7 +86,13 @@ function DashboardRoute() {
   // Role check. The server enforces the same rules on every API call.
   if (user && !canAccessPath(user.role, pathname)) content = <AccessDenied />;
 
-  return <DashboardLayout>{content}</DashboardLayout>;
+  return (
+    <DashboardLayout>
+      <ChunkErrorBoundary>
+        <Suspense fallback={<PageSkeleton variant="cards" />}>{content}</Suspense>
+      </ChunkErrorBoundary>
+    </DashboardLayout>
+  );
 }
 
 export default function AstrixDashboardDemo() {

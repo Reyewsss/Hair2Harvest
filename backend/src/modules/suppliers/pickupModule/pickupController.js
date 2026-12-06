@@ -8,7 +8,7 @@ import { can } from "../../auth/utils/permissions.js";
 import { sendSms } from "../utils/sms.js";
 import { isImageDataUrl } from "../../../utils/fileCheck.js";
 import { User } from "../../auth/authModel.js";
-import { notifyAssignedStaff } from "./notifyStaff.js";
+import { channelWord, notifyAssignedStaff } from "./notifyStaff.js";
 
 /* ─── HELPERS ────────────────────────────────────────────────────────── */
 
@@ -29,7 +29,7 @@ async function resolveStaffId(ref) {
 // Texts and emails the assigned staff member. Returns { sms, email } or null when nobody is assigned.
 async function tellStaff({ staffId, supplier, date, time, reason }) {
   if (!staffId) return null;
-  const staff = await User.findById(staffId).select("name firstName email phone isActive").lean();
+  const staff = await User.findById(staffId).select("name firstName email phone isActive reminderChannels").lean();
   if (!staff || staff.isActive === false) return null;
   return notifyAssignedStaff({ staff, supplier, date, time, reason });
 }
@@ -110,7 +110,7 @@ export async function schedulePickup(req, res) {
       itemId: pickup._id.toString(),
       remarks: `Scheduled for ${date} at ${time}${
         staffNotice
-          ? `; staff notified (SMS ${staffNotice.sms.sent ? "sent" : "failed"}, email ${staffNotice.email.sent ? "sent" : "failed"})`
+          ? `; staff notified (SMS ${channelWord(staffNotice.sms)}, email ${channelWord(staffNotice.email)})`
           : ""
       }`,
     });

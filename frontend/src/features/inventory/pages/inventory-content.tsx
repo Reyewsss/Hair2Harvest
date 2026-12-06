@@ -114,9 +114,9 @@ export function InventoryContent() {
           </div>
           {canEdit ? (
             <Button
-              type="button"
               className="h-10 gap-1 px-3.5"
               render={<InventoryLink href={inventoryHref("stock")} />}
+              nativeButton={false}
             >
               <CalendarPlus className="size-5" />
               View Raw Inventory
@@ -269,6 +269,7 @@ function LatestLog({
           variant="secondary"
           className="gap-1 pr-2 pl-3"
           render={<InventoryLink href={inventoryHref("stock")} />}
+          nativeButton={false}
         >
           See all
           <ChevronRight className="size-5" />

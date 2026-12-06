@@ -181,7 +181,7 @@ export function SecurityDocument() {
         <h2 className="font-semibold">How testing was done</h2>
         <p className="mt-1 text-muted-foreground">
           Automated tests are in <code>backend/test/security.test.js</code> and run with <code>npm test</code> in the backend
-          folder. They use made-up data, with the database, email and SMS switched off. Last run {LAST_RUN}: all 19 tests passed.
+          folder. They use made-up data, with the database, email and SMS switched off. Last run {LAST_RUN}: all 20 tests passed.
           They check the code, not the live deployment.
         </p>
         <p className="mt-2 text-muted-foreground">

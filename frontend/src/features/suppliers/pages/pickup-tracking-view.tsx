@@ -109,19 +109,19 @@ function CollectConfirmModal({
 
   return (
     <form
-      className="space-y-5"
+      className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
         void handleConfirm();
       }}
     >
       {/* Which pickup this is */}
-      <div className="flex items-center gap-3 rounded-lg bg-secondary/70 p-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-          <Package className="size-5" />
+      <div className="flex items-center gap-3 rounded-lg bg-secondary/70 p-2.5">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <Package className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">{context.shopName}</p>
+          <p className="truncate text-sm font-medium">{context.shopName}</p>
           <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
             {context.street ? (
               <span className="inline-flex items-center gap-1">
@@ -136,105 +136,109 @@ function CollectConfirmModal({
         </div>
       </div>
 
-      {/* Photo */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-medium">Proof photo</p>
+      {/* Photo on top, sack count below. */}
+      <div className="flex flex-col gap-3">
+        {/* Photo */}
+        <div className="min-w-0 space-y-1.5">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-medium">Proof photo</p>
+            <button
+              type="button"
+              onClick={onRetake}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline disabled:opacity-50"
+            >
+              <Camera className="size-3.5" /> Retake photo
+            </button>
+          </div>
           <button
             type="button"
-            onClick={onRetake}
-            disabled={busy}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline disabled:opacity-50"
+            onClick={() => setExpanded((v) => !v)}
+            className="relative block w-full overflow-hidden rounded-lg border bg-secondary"
+            aria-label={expanded ? "Shrink photo" : "Enlarge photo"}
           >
-            <Camera className="size-3.5" /> Retake photo
+            <img
+              src={photo}
+              alt="Proof of collection"
+              className={cn(
+                "mx-auto w-full object-contain transition-[max-height] duration-300",
+                expanded ? "max-h-[50vh]" : "max-h-32",
+              )}
+            />
+            <span className="absolute right-2 bottom-2 rounded-full bg-background/90 px-2 py-0.5 text-[0.7rem] font-medium text-muted-foreground backdrop-blur">
+              {formatBytes(dataUrlBytes(photo))} ·{" "}
+              {expanded ? "Tap to shrink" : "Tap to enlarge"}
+            </span>
           </button>
+          <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+            <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-success" />
+            Every sack visible, and not blurry.
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          className="relative block w-full overflow-hidden rounded-lg border bg-secondary"
-          aria-label={expanded ? "Shrink photo" : "Enlarge photo"}
-        >
-          <img
-            src={photo}
-            alt="Proof of collection"
+
+        {/* Sacks */}
+        <div className="min-w-0 space-y-1.5">
+          <label htmlFor="sacks-input" className="text-sm font-medium">
+            Sacks collected
+          </label>
+          <div className="flex items-stretch gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              className="h-11 w-11 shrink-0 text-xl"
+              aria-label="One less sack"
+              disabled={busy || sacks === "" || sacks <= 1}
+              onClick={() => change((sacks || 1) - 1)}
+            >
+              −
+            </Button>
+            <input
+              id="sacks-input"
+              inputMode="numeric"
+              autoComplete="off"
+              value={sacks}
+              placeholder="0"
+              aria-invalid={!!error}
+              aria-describedby="sacks-help"
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, "").slice(0, 2);
+                setTouched(true);
+                setSacks(digits === "" ? "" : Number(digits));
+              }}
+              className={cn(
+                "h-11 min-w-0 flex-1 rounded-lg border bg-background text-center text-2xl font-semibold tabular-nums outline-none placeholder:text-muted-foreground/40 focus-visible:ring-2 focus-visible:ring-primary/30",
+                error && "border-destructive focus-visible:ring-destructive/20",
+              )}
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              className="h-11 w-11 shrink-0 text-xl"
+              aria-label="One more sack"
+              disabled={busy || (sacks !== "" && sacks >= MAX_SACKS)}
+              onClick={() => change((sacks || 0) + 1)}
+            >
+              +
+            </Button>
+          </div>
+          <p
+            id="sacks-help"
             className={cn(
-              "mx-auto w-full object-contain transition-[max-height] duration-300",
-              expanded ? "max-h-[55vh]" : "max-h-52",
+              "text-xs",
+              error ? "text-destructive" : "text-muted-foreground",
             )}
-          />
-          <span className="absolute right-2 bottom-2 rounded-full bg-background/90 px-2 py-0.5 text-[0.7rem] font-medium text-muted-foreground backdrop-blur">
-            {formatBytes(dataUrlBytes(photo))} ·{" "}
-            {expanded ? "Tap to shrink" : "Tap to enlarge"}
-          </span>
-        </button>
-        <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-          <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-success" />
-          Make sure every sack is visible and the photo isn't blurry.
-        </p>
+          >
+            {error || "Count every sealed sack from this shop."}
+          </p>
+        </div>
       </div>
 
-      {/* Sacks */}
-      <div className="space-y-2">
-        <label htmlFor="sacks-input" className="text-sm font-medium">
-          Sacks collected
-        </label>
-        <div className="flex items-stretch gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            className="h-12 w-12 shrink-0 text-xl"
-            aria-label="One less sack"
-            disabled={busy || sacks === "" || sacks <= 1}
-            onClick={() => change((sacks || 1) - 1)}
-          >
-            −
-          </Button>
-          <input
-            id="sacks-input"
-            inputMode="numeric"
-            autoComplete="off"
-            value={sacks}
-            placeholder="0"
-            aria-invalid={!!error}
-            aria-describedby="sacks-help"
-            onChange={(e) => {
-              const digits = e.target.value.replace(/\D/g, "").slice(0, 2);
-              setTouched(true);
-              setSacks(digits === "" ? "" : Number(digits));
-            }}
-            className={cn(
-              "h-12 min-w-0 flex-1 rounded-lg border bg-background text-center text-2xl font-semibold tabular-nums outline-none placeholder:text-muted-foreground/40 focus-visible:ring-2 focus-visible:ring-primary/30",
-              error && "border-destructive focus-visible:ring-destructive/20",
-            )}
-          />
-          <Button
-            type="button"
-            variant="secondary"
-            className="h-12 w-12 shrink-0 text-xl"
-            aria-label="One more sack"
-            disabled={busy || (sacks !== "" && sacks >= MAX_SACKS)}
-            onClick={() => change((sacks || 0) + 1)}
-          >
-            +
-          </Button>
-        </div>
-        <p
-          id="sacks-help"
-          className={cn(
-            "text-xs",
-            error ? "text-destructive" : "text-muted-foreground",
-          )}
-        >
-          {error || "Count every sealed sack from this shop."}
-        </p>
-      </div>
-
-      <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
+      {/* Stays at the bottom of the dialog, so Confirm is in view even on a short screen. */}
+      <div className="sticky bottom-0 -mx-6 flex flex-col gap-2 border-t bg-card px-6 py-3 sm:flex-row sm:justify-end">
         <Button
           type="button"
           variant="outline"
-          className="h-10"
+          className="hidden h-10 sm:inline-flex" // phones already have "Retake photo" above
           onClick={onRetake}
           disabled={busy}
         >

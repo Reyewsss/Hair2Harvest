@@ -343,9 +343,10 @@ function MetricCardItem({ metric }: { metric: MetricCard }) {
         </div>
 
         <div className="flex flex-col gap-2 md:gap-3 break-words min-w-0">
-          <p className="text-[1.625rem] leading-none font-semibold md:text-[2rem]">
+          {/* A div, not a p: the loading placeholder is a div, which can't sit inside a paragraph. */}
+          <div className="text-[1.625rem] leading-none font-semibold md:text-[2rem]">
             {metric.value === "..." ? <Skeleton className="h-8 w-20 md:h-9" /> : <AnimatedNumber value={metric.value} />}
-          </p>
+          </div>
 
           {metric.trend ? (
             <div className="flex items-center gap-1">

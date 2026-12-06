@@ -5,6 +5,11 @@ import { isFallbackPin, type Supplier } from "./data/suppliers-data";
 const coord = (v: unknown) =>
   typeof v === "number" && Number.isFinite(v) ? v : undefined;
 
+const phDate = (value: unknown) => {
+  const date = value ? new Date(String(value)) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }) : "";
+};
+
 export const mapBackendToFrontend = (b: any): Supplier => {
   // 👇 Safely split the owner field if firstName/lastName are missing
   const owner = b.owner || "";
@@ -33,7 +38,8 @@ export const mapBackendToFrontend = (b: any): Supplier => {
     accessNotes: "",
     consentParticipate: b.consent?.agreed ?? false,
     consentPhotos: b.consent?.agreed ?? false,
-    consentDate: b.consent?.agreedAt || b.createdAt || "",
+    // A plain Philippine calendar date, which is what the date formatter expects.
+    consentDate: phDate(b.consent?.agreedAt || b.createdAt),
     consentDocument: b.consent?.document,
     registrationSource: b.registrationSource,
     consentAgreedBy: b.consent?.agreedBy,

@@ -50,7 +50,7 @@ import {
   phoneLocalPart,
   toFullPhone,
 } from "./components/phone-input";
-import { TableRowsSkeleton } from "@/shared/ui/page-skeleton";
+import { ListSkeleton, TableRowsSkeleton } from "@/shared/ui/page-skeleton";
 
 /** Delete stays disabled until the account's email is typed, so the wrong row can't be removed. */
 function DeleteAccountDialog({
@@ -475,6 +475,80 @@ export function AccountManagementContent() {
   const current = Math.min(page, totalPages);
   const pageRows = rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
 
+  // The parts of an account row, shared by the table (wide screens) and the cards (phones and tablets).
+  const identity = (a: Account) => (
+    <div className="flex items-center gap-3">
+      <span className="overflow-hidden flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold">
+        {a.avatar ? <img src={a.avatar} alt="" className="size-full object-cover" /> : initials(a.name)}
+      </span>
+      <div className="min-w-0 space-y-1">
+        <p className="truncate font-medium">
+          {a.name}
+          {a.id === me?.id ? <span className="ml-2 text-xs font-normal text-muted-foreground">(you)</span> : null}
+        </p>
+        <p className="truncate text-xs text-muted-foreground">{a.email}</p>
+        {a.phone ? <p className="truncate text-xs text-muted-foreground">{a.phone}</p> : null}
+      </div>
+    </div>
+  );
+
+  const roleControl = (a: Account) =>
+    a.id === me?.id ? (
+      <span className={cn("inline-flex rounded-xl px-2 py-0.5 text-xs font-medium", roleTone[a.role])}>
+        {ROLE_LABELS[a.role]}
+      </span>
+    ) : (
+      <select
+        aria-label={`Role for ${a.name}`}
+        value={a.role}
+        onChange={(e) => void changeRole(a, e.target.value as Role)}
+        disabled={Boolean(pending[a.id])}
+        className="h-8 rounded-md bg-secondary px-2 text-sm outline-none disabled:opacity-50"
+      >
+        {(Object.keys(ROLE_LABELS) as Role[])
+          .filter((r) => r !== "superadmin" || me?.role === "superadmin")
+          .map((r) => (
+            <option key={r} value={r}>
+              {ROLE_LABELS[r]}
+            </option>
+          ))}
+      </select>
+    );
+
+  const statusBadge = (a: Account) => {
+    const status = statusOf(a);
+    return (
+      <span className={cn("inline-flex rounded-xl px-2 py-0.5 text-xs font-medium capitalize", statusTone[status])}>
+        {status}
+      </span>
+    );
+  };
+
+  const actions = (a: Account, wrap = false) =>
+    a.id === me?.id ? (
+      <span className="text-xs text-muted-foreground">-</span>
+    ) : (
+      <div className={cn("flex items-center gap-1", wrap ? "flex-wrap" : "flex-nowrap")}>
+        <ActionButton icon={IdCard} label="Details" tone="default" disabled={Boolean(pending[a.id])} onClick={() => editDetails(a)} />
+        <ActionButton
+          icon={a.isActive ? UserX : UserCheck}
+          label={a.isActive ? "Deactivate" : "Activate"}
+          tone={a.isActive ? "muted" : "success"}
+          loading={pending[a.id] === "toggle"}
+          disabled={Boolean(pending[a.id])}
+          onClick={() => toggleActive(a)}
+        />
+        <ActionButton
+          icon={Trash2}
+          label="Delete"
+          tone="danger"
+          loading={pending[a.id] === "delete"}
+          disabled={Boolean(pending[a.id])}
+          onClick={() => remove(a)}
+        />
+      </div>
+    );
+
   return (
     <div className="flex w-full flex-col gap-4 p-4">
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
@@ -536,158 +610,86 @@ export function AccountManagementContent() {
           </div>
         </div>
 
-        <Table className="min-w-240">
-          <colgroup>
-            <col className="w-[24%]" />
-            <col className="w-[13%]" />
-            <col className="w-[10%]" />
-            <col className="w-[12%]" />
-            <col className="w-[12%]" />
-            <col className="w-[29%]" />
-          </colgroup>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Account</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Last active</TableHead>
-              <TableHead>Date added</TableHead>
-              <TableHead>Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {loading ? (
-              <TableRowsSkeleton colSpan={6} rows={6} />
-            ) : pageRows.length === 0 ? (
+        <div className="hidden lg:block">
+          <Table className="min-w-240">
+            <colgroup>
+              <col className="w-[24%]" />
+              <col className="w-[13%]" />
+              <col className="w-[10%]" />
+              <col className="w-[12%]" />
+              <col className="w-[12%]" />
+              <col className="w-[29%]" />
+            </colgroup>
+            <TableHeader>
               <TableRow>
-                <TableCell
-                  colSpan={6}
-                  className="py-10 text-center text-muted-foreground"
-                >
-                  No accounts match your search.
-                </TableCell>
+                <TableHead>Account</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Last active</TableHead>
+                <TableHead>Date added</TableHead>
+                <TableHead>Actions</TableHead>
               </TableRow>
-            ) : (
-              pageRows.map((a) => {
-                const isMe = a.id === me?.id;
-                const status = statusOf(a);
-                return (
+            </TableHeader>
+            <TableBody>
+              {loading ? (
+                <TableRowsSkeleton colSpan={6} rows={6} />
+              ) : pageRows.length === 0 ? (
+                <TableRow>
+                  <TableCell
+                    colSpan={6}
+                    className="py-10 text-center text-muted-foreground"
+                  >
+                    No accounts match your search.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                pageRows.map((a) => (
                   <TableRow key={a.id}>
-                    <TableCell className="whitespace-normal">
-                      <div className="flex items-center gap-3">
-                        <span className="overflow-hidden flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold">
-                          {a.avatar ? (
-                            <img src={a.avatar} alt="" className="size-full object-cover" />
-                          ) : (
-                            initials(a.name)
-                          )}
-                        </span>
-                        <div className="min-w-0 space-y-1">
-                          <p className="truncate font-medium">
-                            {a.name}
-                            {isMe ? (
-                              <span className="ml-2 text-xs font-normal text-muted-foreground">
-                                (you)
-                              </span>
-                            ) : null}
-                          </p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {a.email}
-                          </p>
-                          {a.phone ? (
-                            <p className="truncate text-xs text-muted-foreground">
-                              {a.phone}
-                            </p>
-                          ) : null}
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      {isMe ? (
-                        <span
-                          className={cn(
-                            "inline-flex rounded-xl px-2 py-0.5 text-xs font-medium",
-                            roleTone[a.role],
-                          )}
-                        >
-                          {ROLE_LABELS[a.role]}
-                        </span>
-                      ) : (
-                        <select
-                          aria-label={`Role for ${a.name}`}
-                          value={a.role}
-                          onChange={(e) =>
-                            void changeRole(a, e.target.value as Role)
-                          }
-                          disabled={Boolean(pending[a.id])}
-                          className="h-8 rounded-md bg-secondary px-2 text-sm outline-none disabled:opacity-50"
-                        >
-                          {(Object.keys(ROLE_LABELS) as Role[])
-                            .filter(
-                              (r) =>
-                                r !== "superadmin" || me?.role === "superadmin",
-                            )
-                            .map((r) => (
-                              <option key={r} value={r}>
-                                {ROLE_LABELS[r]}
-                              </option>
-                            ))}
-                        </select>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <span
-                        className={cn(
-                          "inline-flex rounded-xl px-2 py-0.5 text-xs font-medium capitalize",
-                          statusTone[status],
-                        )}
-                      >
-                        {status}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {dateText(a.lastLoginAt)}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {dateText(a.createdAt)}
-                    </TableCell>
-                    <TableCell>
-                      {isMe ? (
-                        <span className="text-xs text-muted-foreground">-</span>
-                      ) : (
-                        <div className="flex flex-nowrap items-center gap-1">
-                          <ActionButton
-                            icon={IdCard}
-                            label="Details"
-                            tone="default"
-                            disabled={Boolean(pending[a.id])}
-                            onClick={() => editDetails(a)}
-                          />
-                          <ActionButton
-                            icon={a.isActive ? UserX : UserCheck}
-                            label={a.isActive ? "Deactivate" : "Activate"}
-                            tone={a.isActive ? "muted" : "success"}
-                            loading={pending[a.id] === "toggle"}
-                            disabled={Boolean(pending[a.id])}
-                            onClick={() => toggleActive(a)}
-                          />
-                          <ActionButton
-                            icon={Trash2}
-                            label="Delete"
-                            tone="danger"
-                            loading={pending[a.id] === "delete"}
-                            disabled={Boolean(pending[a.id])}
-                            onClick={() => remove(a)}
-                          />
-                        </div>
-                      )}
-                    </TableCell>
+                    <TableCell className="whitespace-normal">{identity(a)}</TableCell>
+                    <TableCell>{roleControl(a)}</TableCell>
+                    <TableCell>{statusBadge(a)}</TableCell>
+                    <TableCell className="text-muted-foreground">{dateText(a.lastLoginAt)}</TableCell>
+                    <TableCell className="text-muted-foreground">{dateText(a.createdAt)}</TableCell>
+                    <TableCell>{actions(a)}</TableCell>
                   </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
+
+        {/* Phones and tablets: one card per account instead of a table that scrolls sideways. */}
+        <ul className="flex flex-col gap-2 lg:hidden">
+          {loading ? (
+            <ListSkeleton rows={4} />
+          ) : pageRows.length === 0 ? (
+            <li className="py-10 text-center text-muted-foreground">No accounts match your search.</li>
+          ) : (
+            pageRows.map((a) => (
+              <li key={a.id} className="rounded-lg border p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">{identity(a)}</div>
+                  {statusBadge(a)}
+                </div>
+                <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
+                  <div className="col-span-2 min-w-0">
+                    <dt className="text-[0.7rem] text-muted-foreground">Role</dt>
+                    <dd className="mt-0.5">{roleControl(a)}</dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-[0.7rem] text-muted-foreground">Last active</dt>
+                    <dd className="text-sm font-medium">{dateText(a.lastLoginAt)}</dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-[0.7rem] text-muted-foreground">Date added</dt>
+                    <dd className="text-sm font-medium">{dateText(a.createdAt)}</dd>
+                  </div>
+                </dl>
+                {a.id === me?.id ? null : <div className="mt-2 flex justify-end">{actions(a, true)}</div>}
+              </li>
+            ))
+          )}
+        </ul>
 
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">

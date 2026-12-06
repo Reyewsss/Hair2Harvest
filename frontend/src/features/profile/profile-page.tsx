@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import {
+  Bell,
   CalendarDays,
   Camera,
   Check,
@@ -123,6 +124,12 @@ export function ProfilePage() {
         <DetailsForm />
         <RecentActivity />
         <PasswordForm />
+        {/* Only staff are assigned pickups. */}
+        {user.role === "staff" ? (
+          <div className="lg:col-span-2">
+            <PickupNotifications />
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -424,6 +431,68 @@ function PasswordForm() {
         <div className="flex justify-end">
           <Button type="submit" className="h-10 px-5" disabled={busy || !current || !next || !confirm}>
             {busy ? "Updating…" : "Update password"}
+          </Button>
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+function PickupNotifications() {
+  const { user, updateUser } = useAuth();
+  const saved = user?.reminderChannels ?? { sms: true, email: true };
+  const [sms, setSms] = useState(saved.sms);
+  const [email, setEmail] = useState(saved.email);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const changed = sms !== saved.sms || email !== saved.email;
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!sms && !email) return setError("Keep at least one way to be notified.");
+    setBusy(true);
+    setError("");
+    try {
+      updateUser({ ...(user as NonNullable<typeof user>), ...(await authApi.updateReminderChannels({ sms, email })) });
+      showResult({ type: "success", title: "Notification choice saved" });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const options = [
+    { checked: sms, set: setSms, label: "Text message", hint: user?.phone ? `Sent to ${user.phone}` : "No mobile number on file. Ask an administrator to add one." },
+    { checked: email, set: setEmail, label: "Email", hint: `Sent to ${user?.email}` },
+  ];
+
+  return (
+    <Card icon={<Bell />} title="Pickup notifications" description="How you are told about assigned pickups, and reminders before they start">
+      <form onSubmit={save} className="flex flex-col gap-4">
+        {error ? <FormError>{error}</FormError> : null}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {options.map((o) => (
+            <label key={o.label} className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
+              <input
+                type="checkbox"
+                checked={o.checked}
+                onChange={(e) => {
+                  o.set(e.target.checked);
+                  setError("");
+                }}
+                className="mt-0.5 size-4 accent-primary"
+              />
+              <span>
+                <span className="block font-medium">{o.label}</span>
+                <span className="block text-xs break-all text-muted-foreground">{o.hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        <div className="flex justify-end">
+          <Button type="submit" className="h-10 px-5" disabled={busy || !changed}>
+            {busy ? "Saving…" : "Save choice"}
           </Button>
         </div>
       </form>

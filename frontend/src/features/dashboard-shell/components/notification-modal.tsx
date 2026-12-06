@@ -28,7 +28,8 @@ export function useAuditNotifications(
     module,
     excludeModule,
     storageKey = LAST_SEEN_KEY, // each feed remembers what was read separately
-  }: { module?: string; excludeModule?: string; storageKey?: string } = {},
+    enabled = true, // the activity log is for admins; everyone else must not ask for it
+  }: { module?: string; excludeModule?: string; storageKey?: string; enabled?: boolean } = {},
 ) {
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -58,6 +59,10 @@ export function useAuditNotifications(
   }, [limit, module, excludeModule]);
 
   useEffect(() => {
+    if (!enabled) {
+      setIsLoading(false);
+      return;
+    }
     fetchEntries();
     const id = window.setInterval(() => {
       if (document.visibilityState === "visible") fetchEntries();
@@ -70,7 +75,7 @@ export function useAuditNotifications(
       window.clearInterval(id);
       window.removeEventListener("focus", onFocus);
     };
-  }, [fetchEntries]);
+  }, [fetchEntries, enabled]);
 
   const unreadCount = entries.filter(
     (e) => new Date(e.createdAt).getTime() > lastSeen,

@@ -18,6 +18,9 @@ const dateLabel = (ymd) => {
 };
 
 /** "Mon, Dec 7, 2026 at 2:30 PM" */
+/** "sent", "failed", or "off" when the person chose not to get that kind of message. */
+export const channelWord = (channel) => (channel.skipped ? "off" : channel.sent ? "sent" : "failed");
+
 export const whenLabel = (date, time) => `${dateLabel(date)} at ${timeLabel(time)}`;
 
 const COPY = {
@@ -61,15 +64,20 @@ function buildMessages({ staff, supplier, date, time, reason }) {
 
 /**
  * @param {{ staff: object, supplier: object, date: string, time: string, reason: "assigned"|"rescheduled"|"reminder" }} input
- * @returns {Promise<{ sms: { sent: boolean, error?: string }, email: { sent: boolean, error?: string } }>}
+ * @returns {Promise<{ sms: { sent: boolean, skipped?: boolean, error?: string }, email: { sent: boolean, skipped?: boolean, error?: string } }>}
  */
 export async function notifyAssignedStaff(input) {
   const { staff } = input;
   const { sms, subject, html, text } = buildMessages(input);
   const result = { sms: { sent: false }, email: { sent: false } };
 
+  // Each person chooses SMS, email or both. Missing means on, for accounts that never chose.
+  const wants = (channel) => staff.reminderChannels?.[channel] !== false;
+
   // SMS
-  if (!staff.phone) {
+  if (!wants("sms")) {
+    result.sms = { sent: false, skipped: true };
+  } else if (!staff.phone) {
     result.sms.error = "No phone number on file for this staff member";
   } else {
     const r = await sendSms(staff.phone, sms);
@@ -79,7 +87,9 @@ export async function notifyAssignedStaff(input) {
   // Email
   try {
     const to = staff.email;
-    if (!to) {
+    if (!wants("email")) {
+      result.email = { sent: false, skipped: true };
+    } else if (!to) {
       result.email.error = "No email on file for this staff member";
     } else if (!transporter) {
       if (process.env.NODE_ENV === "production") throw new Error("SMTP is not configured");
