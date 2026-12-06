@@ -1,5 +1,5 @@
 // Public privacy notice and retention rule. No sign-in needed: shop owners don't have accounts.
-// If what the app stores or deletes changes, update this page too.
+// Keep it to what people need to know. Don't describe how the system is built or secured here.
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import Logo from "../../assets/hair2harvest-logo.svg";
@@ -7,38 +7,16 @@ import Logo from "../../assets/hair2harvest-logo.svg";
 const UPDATED = "6 December 2026";
 
 const COLLECTED = [
-  ["People with an account", "Name, email, mobile number, role, password (stored only as a scrambled hash), optional profile photo and ID document."],
-  ["Shop contributors", "Shop name, owner name, phone, optional email, address and map location, and the signed consent form."],
-  ["Collections", "Pickup dates, number of sacks, who collected, notes and a proof photo."],
-  ["Security records", "Actions taken in the system, with time and network address. Failed sign-ins also record the browser used."],
-];
-
-const ACCESS = [
-  ["ID documents", "Super Admins and Admins."],
-  ["Consent forms", "Super Admins, Admins and Operators."],
-  ["Account list", "Super Admins and Admins."],
-  ["Shop and pickup records", "Signed-in Hair2Harvest users."],
-  ["Activity log", "Super Admins and Admins. Each person can see their own recent activity."],
-];
-
-const SERVICES = [
-  ["Vercel", "Hosts the website and stores uploaded files privately."],
-  ["MongoDB Atlas", "Stores the database."],
-  ["Gmail", "Delivers emails."],
-  ["TextBee", "Delivers text messages."],
-  ["Upstash", "Counts requests to stop abuse, using network address and email."],
-  ["OpenStreetMap", "Looks up shop addresses and draws maps."],
+  ["Partner shops", "Shop name, owner name, phone number, optional email, address, and the signed consent form."],
+  ["Team members", "Name, contact details, and an ID document where one is requested."],
+  ["Collections", "Pickup dates, number of sacks collected, notes, and a proof photo."],
 ];
 
 // [data, how long, how it happens]
 const RETENTION = [
-  ["Staff ID document", "While the account is in use. Removed within 30 days after the person leaves.", "Deleted automatically when the account is deleted; otherwise an administrator removes it."],
-  ["Shop consent form", "While the shop participates. Deleted within 1 year after the shop is archived.", "An administrator deletes the archived shop, which deletes the file."],
-  ["Account details and profile photo", "While the account exists.", "Deleted with the account. A photo can be removed at any time."],
-  ["Sign-in codes", "A few minutes (10 by default).", "Expire automatically."],
-  ["Failed sign-in details", "Until the next successful sign-in, lockout or password reset.", "Cleared automatically. For an email with no account, only a scrambled count is kept, for about a day."],
-  ["Pickup records and proof photos", "Kept as collection and research records.", "No automatic deletion."],
-  ["Activity log", "Kept for security and accountability, including after an account is deleted.", "No automatic deletion."],
+  ["ID document", "Kept while the person is part of the team, and deleted within 30 days after they leave.", "Deleted when the person's record is deleted, or earlier on request."],
+  ["Shop consent form", "Kept while the shop takes part, and deleted within 1 year after the shop stops participating.", "Deleted together with the shop's record."],
+  ["Pickup records and proof photos", "Kept as collection and research records.", "Not deleted automatically."],
 ];
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -83,21 +61,18 @@ export default function PrivacyPage() {
 
         <Section title="Why we collect it">
           <ul className="list-disc space-y-1 pl-5">
-            <li>To give people access to the system and keep their accounts safe.</li>
-            <li>To confirm the identity of staff.</li>
             <li>To keep proof that a shop agreed to take part.</li>
-            <li>To schedule pickups and send related texts and emails.</li>
+            <li>To confirm the identity of team members.</li>
+            <li>To schedule pickups and contact shops and team members about them.</li>
             <li>To record collections for the composting research.</li>
           </ul>
-          <p>We don't sell personal information or use it for advertising.</p>
         </Section>
 
         <Section title="Who can see it">
-          <Pairs rows={ACCESS} />
-        </Section>
-
-        <Section title="Services that process it for us">
-          <Pairs rows={SERVICES} />
+          <p>
+            Only authorised Hair2Harvest personnel can see your information. We don't sell it or use it for advertising. We use
+            trusted service providers to store information and send messages, and they may only handle it on our behalf.
+          </p>
         </Section>
 
         <Section title="How long we keep it (retention rule)">
@@ -110,7 +85,7 @@ export default function PrivacyPage() {
               </div>
             ))}
           </div>
-          <p>Downloaded or exported copies must be deleted once they are no longer needed.</p>
+          <p>Copies that are downloaded or printed must be destroyed once they are no longer needed.</p>
         </Section>
 
         <Section title="Your rights">
