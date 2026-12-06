@@ -1,4 +1,5 @@
 import { button, codeBlock, details, escapeHtml, layout, note, paragraph } from "../../../utils/emailLayout.js";
+import { describeDevice } from "../../../utils/device.js";
 
 const copy = {
   login: {
@@ -19,8 +20,7 @@ export function failedAttemptsEmail({ name, attempts, lockoutSeconds, resetUrl, 
   const subject = "Hair2Harvest: failed sign-in attempts on your account";
   const rows = attempts.map((a) => ({
     when: new Date(a.at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Manila" }),
-    ip: a.ip || "unknown",
-    device: a.userAgent || "unknown",
+    device: describeDevice(a.userAgent),
   }));
   const resetText = resetUrl
     ? `\n\nReset your password (works once, expires in ${resetMinutes} minutes):\n${resetUrl}`
@@ -33,7 +33,7 @@ export function failedAttemptsEmail({ name, attempts, lockoutSeconds, resetUrl, 
       paragraph(
         `There were <strong>${rows.length} failed attempts</strong> to sign in to your account. Sign-in is locked for <strong>${lockoutSeconds} seconds</strong>.`,
       ),
-      details(rows.map((r) => [r.when, `IP ${r.ip} · ${r.device}`])),
+      details(rows.map((r) => [r.when, r.device])),
       resetUrl
         ? paragraph(`You can set a new password now. The link works once and expires in ${resetMinutes} minutes.`) +
           button(resetUrl, "Reset my password")
@@ -46,7 +46,7 @@ export function failedAttemptsEmail({ name, attempts, lockoutSeconds, resetUrl, 
 ${rows.length} failed sign-in attempts. Sign-in is locked for ${lockoutSeconds} seconds.
 
 ${rows
-    .map((r) => `${r.when} - IP ${r.ip} - ${r.device}`)
+    .map((r) => `${r.when} - ${r.device}`)
     .join("\n")}
 
 If this wasn't you, change your password and tell an administrator.${resetText}`;

@@ -1,21 +1,18 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Eye, EyeOff } from "lucide-react";
+import { Check, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/button";
 import { errorMessage } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { useAuth } from "@/features/auth/context/auth-context";
 import { ROLE_LABELS, type Role } from "@/features/auth/permissions";
+import { usePasswordRules } from "@/features/auth/password-rules";
 import { accountsApi, type Account } from "../accounts-api";
 import { IdUpload } from "./id-upload";
 import { PH_MOBILE, PHONE_ERROR, PhoneInput, toFullPhone } from "./phone-input";
 
 const fieldClass =
   "h-10 w-full rounded-lg border-none bg-secondary px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/30 aria-invalid:ring-2 aria-invalid:ring-destructive/50";
-const rules = [
-  (p: string) => p.length >= 8,
-  (p: string) => /[a-z]/.test(p) && /[A-Z]/.test(p),
-  (p: string) => /\d/.test(p),
-];
 const EMAIL_FORMAT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type Field = "firstName" | "lastName" | "email" | "phone" | "password" | "confirm";
@@ -60,6 +57,7 @@ export function AccountForm({
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState(""); // errors that belong to no single field
   const [busy, setBusy] = useState(false);
+  const rules = usePasswordRules();
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -86,8 +84,8 @@ export function AccountForm({
     if (!email.trim()) next.email = "Enter an email address.";
     else if (!EMAIL_FORMAT.test(email.trim())) next.email = "Enter a valid email address.";
     if (phone && !PH_MOBILE.test(phone)) next.phone = PHONE_ERROR;
-    if (!rules.every((rule) => rule(password))) {
-      next.password = "Password needs 8+ characters, upper and lowercase letters, and a number.";
+    if (!rules.every((rule) => rule.test(password))) {
+      next.password = "This password doesn't meet the requirements below.";
     }
     if (!confirm) next.confirm = "Confirm the password.";
     else if (password !== confirm) next.confirm = "The passwords don't match.";
@@ -141,6 +139,7 @@ export function AccountForm({
               autoFocus
               className={fieldClass}
               aria-invalid={Boolean(errors.firstName)}
+              placeholder="e.g. Juan"
               value={firstName}
               onChange={(e) => edit("firstName", setFirstName)(e.target.value)}
             />
@@ -151,6 +150,7 @@ export function AccountForm({
             <input
               className={fieldClass}
               aria-invalid={Boolean(errors.lastName)}
+              placeholder="e.g. Dela Cruz"
               value={lastName}
               onChange={(e) => edit("lastName", setLastName)(e.target.value)}
             />
@@ -185,6 +185,7 @@ export function AccountForm({
             type="email"
             className={fieldClass}
             aria-invalid={Boolean(errors.email)}
+            placeholder="e.g. name@example.com"
             value={email}
             onChange={(e) => edit("email", setEmail)(e.target.value)}
           />
@@ -221,6 +222,7 @@ export function AccountForm({
               autoComplete="new-password"
               className={`${fieldClass} pr-10`}
               aria-invalid={Boolean(errors.password)}
+              placeholder="Enter a temporary password"
               value={password}
               onChange={(e) => edit("password", setPassword)(e.target.value)}
             />
@@ -239,6 +241,18 @@ export function AccountForm({
           </div>
           <FieldError>{errors.password}</FieldError>
         </label>
+        {/* Ticks off as the password is typed. */}
+        <ul aria-label="Password requirements" className="!mt-2 space-y-1 text-xs">
+          {rules.map((rule) => {
+            const ok = rule.test(password);
+            return (
+              <li key={rule.label} className={cn("flex items-center gap-1.5", ok ? "text-success" : "text-muted-foreground")}>
+                <Check aria-hidden className={cn("size-3.5", ok ? "opacity-100" : "opacity-30")} />
+                {rule.label}
+              </li>
+            );
+          })}
+        </ul>
 
         <label className="flex flex-col gap-1.5 text-sm font-medium">
           Confirm password
@@ -248,6 +262,7 @@ export function AccountForm({
               autoComplete="new-password"
               className={`${fieldClass} pr-10`}
               aria-invalid={Boolean(errors.confirm)}
+              placeholder="Re-enter the password"
               value={confirm}
               onChange={(e) => edit("confirm", setConfirm)(e.target.value)}
             />

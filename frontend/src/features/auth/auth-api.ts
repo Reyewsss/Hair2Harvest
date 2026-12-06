@@ -28,7 +28,7 @@ export type OtpPurpose = "login" | "reset";
 export type LoginResult = { otpRequired: true; email: string } | { otpRequired?: false; user: AuthUser };
 
 export const authApi = {
-  me: () => api<{ user: AuthUser }>("/auth/me"),
+  me: () => api<{ user: AuthUser; sessionExpiresIn: number; sessionLength: number }>("/auth/me"),
   login: (email: string, password: string) =>
     api<LoginResult>("/auth/login", { body: { email, password } }),
   verifyLoginOtp: (email: string, code: string) =>

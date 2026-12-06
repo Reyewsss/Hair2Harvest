@@ -491,7 +491,7 @@ export function PickupTrackingView() {
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 pt-8 pb-10 md:px-6">
+    <div className="flex w-full flex-col gap-4 p-4">
       <input
         type="file"
         accept={PHOTO_RULE.mimeTypes.join(",")}

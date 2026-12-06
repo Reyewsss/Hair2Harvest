@@ -15,11 +15,12 @@ export const verifyToken = async (req, res, next) => {
     const user = await User.findById(payload.id).select("+revokedSessions");
     const signedOut = user?.revokedSessions?.some((s) => s.id === payload.jti);
     if (!user || !user.isActive || user.tokenVersion !== payload.tv || signedOut) {
-      return res.status(401).json({ message: "Session expired. Please sign in again." });
+      return res.status(401).json({ message: "Your session expired, please sign in again." });
     }
     req.user = user;
+    req.session = { issuedAt: payload.iat, expiresAt: payload.exp }; // seconds since 1970
     next();
   } catch {
-    res.status(401).json({ message: "Session expired. Please sign in again." });
+    res.status(401).json({ message: "Your session expired, please sign in again." });
   }
 };

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/shared/ui/button.tsx";
 import { ActionButton } from "@/shared/ui/action-button";
+import { RecordCard } from "@/shared/ui/record-card";
 import { TablePager, usePaged } from "@/shared/ui/table-pager";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/shared/ui/table.tsx";
 import { showResult } from "@/shared/ui/result-modal";
@@ -62,15 +63,15 @@ export function CompostingContent() {
   const active = s.batches.find((b) => b.id === activeId) ?? s.batches.find((b) => b.stage !== "completed") ?? s.batches[0] ?? null;
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 pt-8 pb-10 md:px-6">
+    <div className="flex w-full flex-col gap-4 p-4">
       {/* HEADER */}
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div className="space-y-2">
           <h1 className="text-2xl font-semibold">Composting Operations</h1>
-          <p className="text-lg text-muted-foreground">Track batch life-cycles and environmental data</p>
+          <p className="text-base text-muted-foreground sm:text-lg">Track batch life-cycles and environmental data</p>
         </div>
-        <div className="flex items-center gap-4">
-          <div className="text-right">
+        <div className="flex flex-wrap items-center justify-between gap-4 md:justify-end">
+          <div className="md:text-right">
             <p className="text-sm font-medium text-muted-foreground">Raw hair on hand</p>
             <p className="text-xl font-semibold">
               {onHand === null ? "—" : <AnimatedNumber value={`${onHand} sack${onHand === 1 ? "" : "s"}`} duration={500} />}
@@ -106,10 +107,37 @@ export function CompostingContent() {
       )}
 
       {/* HISTORY */}
-      <section className="rounded-xl border bg-card p-6">
+      <section className="rounded-xl border bg-card p-4 sm:p-6">
         <h2 className="mb-4 flex items-center gap-2 text-lg font-medium">
           <History className="size-5" /> Batch history
         </h2>
+        <ul className="flex flex-col gap-2 lg:hidden">
+          {historyPaged.rows.map((b) => (
+            <RecordCard
+              key={b.id}
+              className={b.id === active?.id ? "bg-muted/50" : ""}
+              title={b.id}
+              aside={<StageBadge stage={b.stage} />}
+              fields={[
+                ["Machine", b.machineId ?? "—"],
+                ["Recipe", b.recipe],
+                ["Started", formatSimTime(b.createdAt)],
+                ["Weight", `${b.weight.toFixed(1)} / ${b.initialWeight} kg`],
+                ["Sacks", b.sacks ?? "—"],
+              ]}
+              footer={
+                <ActionButton
+                  icon={Eye}
+                  label={b.id === active?.id ? "Viewing" : "View"}
+                  variant="outline"
+                  disabled={b.id === active?.id}
+                  onClick={() => setActiveId(b.id)}
+                />
+              }
+            />
+          ))}
+        </ul>
+        <div className="hidden lg:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -149,6 +177,7 @@ export function CompostingContent() {
             ))}
           </TableBody>
         </Table>
+        </div>
         <TablePager {...historyPaged} />
       </section>
     </div>
@@ -204,7 +233,7 @@ function CreateBatchForm({
   };
 
   return (
-    <section className="rounded-xl border bg-card p-6 shadow-sm animate-in fade-in slide-in-from-top-4">
+    <section className="rounded-xl border bg-card p-4 sm:p-6 shadow-sm animate-in fade-in slide-in-from-top-4">
       <h2 className="mb-1 text-lg font-medium">Start a test batch</h2>
       <p className="mb-4 text-sm text-muted-foreground">
         Takes raw-hair sacks out of the real inventory and loads them into a free test machine.
@@ -289,10 +318,10 @@ function BatchTracker({ batch, clock, canControl }: { batch: SimBatch; clock: nu
   const moistureTone = batch.moisture < 40 ? "text-amber-600 dark:text-amber-400" : batch.moisture > 70 ? "text-info" : "";
 
   return (
-    <section className="flex flex-col gap-8 rounded-xl border bg-card p-6">
+    <section className="flex min-w-0 flex-col gap-6 rounded-xl border bg-card p-4 sm:gap-8 sm:p-6">
       <div className="flex flex-col gap-4 border-b pb-5 lg:flex-row lg:items-start lg:justify-between">
         <div className="space-y-1">
-          <h2 className="flex items-center gap-2 text-xl font-semibold">
+          <h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold">
             {batch.id} <StageBadge stage={batch.stage} />
           </h2>
           <p className="text-sm text-muted-foreground">
@@ -317,7 +346,7 @@ function BatchTracker({ batch, clock, canControl }: { batch: SimBatch; clock: nu
             </p>
           ) : null}
         </div>
-        <div className="grid grid-cols-3 gap-6 text-right">
+        <div className="grid grid-cols-3 gap-3 lg:gap-6 lg:text-right">
           <Reading icon={<Thermometer />} label="Core temp" value={`${batch.temp.toFixed(1)}°C`} />
           <Reading icon={<Scale />} label="Weight" value={`${batch.weight.toFixed(1)} kg`} note={`−${lossPct.toFixed(1)}%`} />
           <Reading icon={<Droplets />} label="Moisture" value={`${batch.moisture.toFixed(1)}%`} valueClass={moistureTone} note={batch.moisture < 40 ? "Too dry" : batch.moisture > 70 ? "Too wet" : "OK"} />
@@ -325,6 +354,7 @@ function BatchTracker({ batch, clock, canControl }: { batch: SimBatch; clock: nu
       </div>
 
       {/* STAGE TIMELINE */}
+      <div className="@container">
       <div className="relative flex justify-between">
         <div className="absolute top-3 right-3 left-3 h-1 -translate-y-1/2 rounded-full bg-secondary" />
         <div
@@ -346,10 +376,15 @@ function BatchTracker({ batch, clock, canControl }: { batch: SimBatch; clock: nu
               >
                 {complete ? <CheckCircle2 className="size-4" /> : current ? <span className="size-2 animate-pulse rounded-full bg-primary" /> : null}
               </div>
-              <span className={cn("text-xs font-medium capitalize", current ? "text-primary" : "text-muted-foreground")}>{stage}</span>
+              <span className={cn("sr-only text-xs font-medium capitalize @xl:not-sr-only", current ? "text-primary" : "text-muted-foreground")}>{stage}</span>
             </div>
           );
         })}
+      </div>
+      <p className="mt-3 text-center text-sm font-medium text-primary @xl:hidden" aria-hidden>
+        {done ? "All stages completed" : `Stage ${stageIndex + 1} of ${STAGES.length}: `}
+        {done ? null : <span className="capitalize">{batch.stage}</span>}
+      </p>
       </div>
 
       {/* ACTIONS (admins and operators; Staff only monitor) */}
@@ -359,7 +394,7 @@ function BatchTracker({ batch, clock, canControl }: { batch: SimBatch; clock: nu
         </p>
       ) : null}
       {!done && canControl ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid gap-2 sm:flex sm:flex-wrap sm:items-center">
           <ActionButton
             icon={Droplets}
             label="Add water (+5%)"
@@ -428,6 +463,24 @@ function BatchTracker({ batch, clock, canControl }: { batch: SimBatch; clock: nu
         <h3 className="mb-3 flex items-center gap-2 font-medium">
           <Activity className="size-4" /> Environmental logs
         </h3>
+        <ul className="flex flex-col gap-2 lg:hidden">
+          {logsPaged.rows.map((log, i) => (
+            <RecordCard
+              key={`${log.t}-${i}`}
+              title={log.event}
+              aside={formatSimTime(log.t)}
+              fields={[
+                ["Temp (°C)", log.temp?.toFixed(1) ?? "—"],
+                ["Weight (kg)", log.weight?.toFixed(1) ?? "—"],
+                ["Moisture (%)", log.moisture?.toFixed(1) ?? "—"],
+                ["N (%)", log.n?.toFixed(2) ?? "—"],
+                ["P (%)", log.p?.toFixed(2) ?? "—"],
+                ["K (%)", log.k?.toFixed(2) ?? "—"],
+              ]}
+            />
+          ))}
+        </ul>
+        <div className="hidden lg:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -456,6 +509,7 @@ function BatchTracker({ batch, clock, canControl }: { batch: SimBatch; clock: nu
             ))}
           </TableBody>
         </Table>
+        </div>
         <TablePager {...logsPaged} />
       </div>
     </section>
@@ -465,7 +519,7 @@ function BatchTracker({ batch, clock, canControl }: { batch: SimBatch; clock: nu
 function Reading({ icon, label, value, note, valueClass }: { icon: ReactNode; label: string; value: string; note?: string; valueClass?: string }) {
   return (
     <div>
-      <p className="flex items-center justify-end gap-1 text-xs text-muted-foreground [&_svg]:size-3">
+      <p className="flex items-center gap-1 whitespace-nowrap lg:justify-end text-xs text-muted-foreground [&_svg]:size-3">
         {icon}
         {label}
       </p>

@@ -1,4 +1,4 @@
-import { api, API_BASE } from "@/lib/api";
+import { api } from "@/lib/api";
 
 export type AuditEntry = {
   _id: string;
@@ -14,6 +14,7 @@ export const auditApi = {
   list: async (params: {
     search?: string;
     module?: string;
+    excludeModule?: string;
     from?: string;
     to?: string;
     page?: number;
@@ -22,6 +23,7 @@ export const auditApi = {
     const q = new URLSearchParams();
     if (params.search) q.set("search", params.search);
     if (params.module) q.set("module", params.module);
+    if (params.excludeModule) q.set("excludeModule", params.excludeModule);
     if (params.from) q.set("from", params.from);
     if (params.to) q.set("to", params.to);
     if (params.page) q.set("page", String(params.page));
@@ -29,10 +31,5 @@ export const auditApi = {
     return api<{ entries: AuditEntry[]; total: number; page: number }>(
       `/audit?${q}`,
     );
-  },
-
-  exportCsv: () => {
-    const BASE = API_BASE;
-    window.location.href = `${BASE}/audit/export`;
   },
 };

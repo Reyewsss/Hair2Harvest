@@ -12,6 +12,7 @@ import auditRoutes from "./modules/audit/auditRoutes.js";
 import overviewRoutes from "./modules/overview/overviewRoutes.js";
 import inventoryRoutes from "./modules/inventory/inventoryRoutes.js";
 import securityRoutes from "./modules/security/securityRoutes.js";
+import cronRoutes from "./modules/cron/cronRoutes.js";
 import { refreshSettings } from "./modules/security/securitySettings.js";
 
 for (const name of ["JWT_SECRET", "OTP_SECRET", "CLIENT_URL"]) {
@@ -59,6 +60,7 @@ app.use("/api/suppliers", supplierRoutes);
 app.use("/api/audit", auditRoutes);
 app.use("/api/overview", overviewRoutes);
 app.use("/api/inventory", inventoryRoutes);
+app.use("/api/cron", cronRoutes);
 
 app.use((_req, res) => res.status(404).json({ message: "Not found" }));
 

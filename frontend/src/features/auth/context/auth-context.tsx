@@ -8,10 +8,15 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
-import { clearApiCache, setUnauthorizedHandler } from "@/lib/api";
+import { ApiError, clearApiCache, setUnauthorizedHandler } from "@/lib/api";
 import { authApi, type AuthUser } from "../auth-api";
+import { SessionWatcher } from "../components/session-watcher";
+
+// The server's message when there is no session at all, as opposed to one that ran out.
+const NEVER_SIGNED_IN = "Not authenticated";
 
 interface AuthContextValue {
+  sessionExpired: boolean; // true after being signed out because the session ended
   user: AuthUser | null;
   loading: boolean; // true while the saved session is being checked on page load
   /** Resolves with { otpRequired: true } for admin and staff; otherwise the user is signed in. */
@@ -30,30 +35,40 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionExpired, setSessionExpired] = useState(false);
+
+  const endSession = useCallback((message: string) => {
+    clearApiCache();
+    setUser(null);
+    if (message !== NEVER_SIGNED_IN) setSessionExpired(true);
+  }, []);
 
   // Restore the session from the cookie.
   useEffect(() => {
     authApi
       .me()
       .then((result) => setUser(result.user))
-      .catch(() => setUser(null))
+      .catch((error) => {
+        setUser(null);
+        if (error instanceof ApiError && error.status === 401 && error.message !== NEVER_SIGNED_IN) {
+          setSessionExpired(true);
+        }
+      })
       .finally(() => setLoading(false));
   }, []);
 
   // If any later request comes back 401, the session has ended.
   useEffect(() => {
-    setUnauthorizedHandler(() => {
-      clearApiCache();
-      setUser(null);
-    });
+    setUnauthorizedHandler(endSession);
     return () => setUnauthorizedHandler(null);
-  }, []);
+  }, [endSession]);
 
   const login = useCallback<AuthContextValue["login"]>(
     async (email, password) => {
       clearApiCache();
       const result = await authApi.login(email, password);
       if ("user" in result) {
+        setSessionExpired(false);
         setUser(result.user);
         return { otpRequired: false, email };
       }
@@ -66,6 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (email, code) => {
       clearApiCache();
       const result = await authApi.verifyLoginOtp(email, code);
+      setSessionExpired(false);
       setUser(result.user);
     },
     [],
@@ -77,15 +93,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       toast.success("You have been signed out.");
     } finally {
       clearApiCache();
+      setSessionExpired(false); // signing out on purpose isn't an expiry
       setUser(null);
     }
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, login, verifyLoginOtp, logout, updateUser: setUser }),
-    [user, loading, login, verifyLoginOtp, logout],
+    () => ({ user, loading, sessionExpired, login, verifyLoginOtp, logout, updateUser: setUser }),
+    [user, loading, sessionExpired, login, verifyLoginOtp, logout],
   );
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+      <SessionWatcher userId={user?.id} onExpired={endSession} />
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {

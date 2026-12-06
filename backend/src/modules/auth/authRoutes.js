@@ -2,8 +2,9 @@ import { Router } from "express";
 import { authRateLimit, forgotRateLimit } from "../../middleware/rateLimiter.js";
 import { asyncHandler as h } from "../../middleware/asyncHandler.js";
 import { verifyToken } from "./middleware/verifyToken.js";
+import { passwordPolicy } from "./utils/passwordPolicy.js";
 import { forgotPassword, login, logout, me, resendOtp, resetPassword, verifyOtp } from "./authController.js";
-import { changePassword, myActivity, updateProfile } from "./profileController.js";
+import { changePassword, getAvatar, myActivity, removeAvatar, setAvatar, updateProfile } from "./profileController.js";
 
 const router = Router();
 
@@ -16,8 +17,13 @@ router.post("/reset-password", authRateLimit, h(resetPassword));
 router.post("/logout", h(logout));
 router.get("/me", h(verifyToken), me);
 
+router.get("/password-policy", h(verifyToken), (_req, res) => res.json(passwordPolicy()));
+
 // Self-service profile (the signed-in user only).
 router.patch("/profile", h(verifyToken), h(updateProfile));
+router.get("/avatar", h(verifyToken), h(getAvatar));
+router.put("/avatar", h(verifyToken), h(setAvatar));
+router.delete("/avatar", h(verifyToken), h(removeAvatar));
 router.post("/change-password", authRateLimit, h(verifyToken), h(changePassword));
 router.get("/activity", h(verifyToken), h(myActivity));
 

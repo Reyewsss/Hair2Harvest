@@ -5,6 +5,7 @@ import AstrixDashboardDemo from "../features/overview/data/demo.tsx";
 import VerifyOtpPage from "@/features/auth/pages/verify-otp-page.tsx";
 import ForgotPasswordPage from "@/features/auth/pages/forgot-password-page.tsx";
 import ResetPasswordPage from "@/features/auth/pages/reset-password-page.tsx";
+import PrivacyPage from "@/features/privacy/privacy-page.tsx";
 import { AuthProvider } from "@/features/auth/context/auth-context.tsx";
 import {
   ProtectedRoute,
@@ -39,6 +40,8 @@ const App = () => {
       <ModalHost />
       <Toaster />
       <Routes>
+        {/* Readable by anyone, signed in or not. */}
+        <Route path="/privacy" element={<PrivacyPage />} />
         <Route element={<PublicOnlyRoute />}>
           <Route path="/" element={<Navigate to="/login" replace />} />
           <Route path="/login" element={<LoginPage />} />

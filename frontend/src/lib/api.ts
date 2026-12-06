@@ -13,8 +13,8 @@ export class ApiError extends Error {
 }
 
 // The auth provider registers this so an expired session sends the user back to the login screen.
-let onUnauthorized: (() => void) | null = null;
-export const setUnauthorizedHandler = (handler: (() => void) | null) => {
+let onUnauthorized: ((message: string) => void) | null = null;
+export const setUnauthorizedHandler = (handler: ((message: string) => void) | null) => {
   onUnauthorized = handler;
 };
 
@@ -54,7 +54,7 @@ async function request<T>(path: string, method: string, body: unknown): Promise<
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     // 401 from anything except the sign-in calls means the session ended.
-    if (response.status === 401 && !path.startsWith("/auth/")) onUnauthorized?.();
+    if (response.status === 401 && !path.startsWith("/auth/")) onUnauthorized?.(data?.message ?? "");
     throw new ApiError(response.status, data?.message ?? "Something went wrong.");
   }
   return data as T;

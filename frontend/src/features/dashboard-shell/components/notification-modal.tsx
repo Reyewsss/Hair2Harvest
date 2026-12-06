@@ -6,27 +6,34 @@ export type { AuditEntry };
 const LAST_SEEN_KEY = "audit-notifications:last-seen";
 const POLL_INTERVAL_MS = 30_000;
 
-function readLastSeen(): number {
+function readLastSeen(key: string): number {
   try {
-    return Number(localStorage.getItem(LAST_SEEN_KEY)) || 0;
+    return Number(localStorage.getItem(key)) || 0;
   } catch {
     return 0;
   }
 }
 
-function writeLastSeen(value: number) {
+function writeLastSeen(key: string, value: number) {
   try {
-    localStorage.setItem(LAST_SEEN_KEY, String(value));
+    localStorage.setItem(key, String(value));
   } catch {
     /* storage unavailable — unread state just won't persist */
   }
 }
 
-export function useAuditNotifications(limit = 8) {
+export function useAuditNotifications(
+  limit = 8,
+  {
+    module,
+    excludeModule,
+    storageKey = LAST_SEEN_KEY, // each feed remembers what was read separately
+  }: { module?: string; excludeModule?: string; storageKey?: string } = {},
+) {
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [lastSeen, setLastSeen] = useState<number>(readLastSeen);
+  const [lastSeen, setLastSeen] = useState<number>(() => readLastSeen(storageKey));
 
   const requestIdRef = useRef(0);
 
@@ -36,7 +43,7 @@ export function useAuditNotifications(limit = 8) {
 
     try {
       // Same client the Audit Trail table uses, so auth and base URL match.
-      const res = await auditApi.list({ limit });
+      const res = await auditApi.list({ limit, module, excludeModule });
       if (requestId !== requestIdRef.current) return;
       setEntries(Array.isArray(res.entries) ? res.entries : []);
       setError(null);
@@ -48,7 +55,7 @@ export function useAuditNotifications(limit = 8) {
     } finally {
       if (requestId === requestIdRef.current) setIsLoading(false);
     }
-  }, [limit]);
+  }, [limit, module, excludeModule]);
 
   useEffect(() => {
     fetchEntries();
@@ -72,9 +79,9 @@ export function useAuditNotifications(limit = 8) {
   const markAllSeen = useCallback(() => {
     const newest = entries[0] ? new Date(entries[0].createdAt).getTime() : 0;
     const value = Math.max(newest, Date.now());
-    writeLastSeen(value);
+    writeLastSeen(storageKey, value);
     setLastSeen(value);
-  }, [entries]);
+  }, [entries, storageKey]);
 
   return {
     entries,

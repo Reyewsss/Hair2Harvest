@@ -323,7 +323,10 @@ export function buildReport(category: ReportCategory, input: ReportInput, f: Rep
 /* ── Export ─────────────────────────────────────────────────────────── */
 
 const csvCell = (v: string | number) => {
-  const text = String(v ?? "");
+  let text = String(v ?? "");
+  // Excel runs text starting with these as a formula, and some of it is typed by outsiders
+  // (a failed sign-in records the email that was entered). The quote keeps it as plain text.
+  if (typeof v === "string" && /^[=+\-@\t\r]/.test(text) && Number.isNaN(Number(text))) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
@@ -347,8 +350,8 @@ const esc = (v: string | number) =>
   String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** Opens a clean printable page and the print dialog ("Save as PDF" there). Returns false if the popup was blocked. */
-export function printReport(title: string, subtitle: string, report: Report) {
-  const w = window.open("", "_blank");
+export function printReport(title: string, subtitle: string, report: Report, target?: Window | null) {
+  const w = target ?? window.open("", "_blank");
   if (!w) return false;
   const head = report.columns.map((c) => `<th style="text-align:${c.align ?? "left"}">${esc(c.label)}</th>`).join("");
   const body = report.rows

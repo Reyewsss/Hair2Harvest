@@ -3,7 +3,6 @@ import {
   Activity,
   AlertTriangle,
   Blend,
-  Download,
   Gauge,
   Lock,
   LockOpen,
@@ -16,7 +15,9 @@ import {
   Wrench,
   Zap,
 } from "lucide-react";
+import { ExportMenu } from "@/features/reports/export-menu";
 import { Button } from "@/shared/ui/button";
+import { RecordCard } from "@/shared/ui/record-card";
 import { TablePager, usePaged } from "@/shared/ui/table-pager";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/shared/ui/table";
 import { confirm } from "@/shared/ui/modal";
@@ -83,35 +84,39 @@ export function MachineContent() {
       },
     });
 
-  const exportCsv = () => {
-    const rows = [
-      ["Session", "Machine", "Batch", "Start", "End", "Duration", "Avg temp (C)", "Operator"],
-      ...s.sessions.map((x) => [
-        x.id,
-        x.machineId,
-        x.batchId ?? "",
-        new Date(x.start).toISOString(),
-        x.end ? new Date(x.end).toISOString() : "",
-        formatDuration((x.end ?? s.clock) - x.start),
-        (x.tempSum / Math.max(1, x.samples)).toFixed(1),
-        x.operator,
-      ]),
-    ];
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: "simulated-machine-sessions.csv" });
-    a.click();
-    URL.revokeObjectURL(url);
-    showResult({ type: "success", title: "Sessions exported" });
-  };
+  const sessionReport = () => ({
+    columns: [
+      { key: "session", label: "Session" },
+      { key: "machine", label: "Machine" },
+      { key: "batch", label: "Batch" },
+      { key: "start", label: "Start" },
+      { key: "end", label: "End" },
+      { key: "duration", label: "Duration" },
+      { key: "avgTemp", label: "Avg temp (°C)", align: "right" as const },
+      { key: "operator", label: "Operator" },
+    ],
+    rows: s.sessions.map((x) => ({
+      session: x.id,
+      machine: x.machineId,
+      batch: x.batchId ?? "",
+      start: new Date(x.start).toLocaleString(),
+      end: x.end ? new Date(x.end).toLocaleString() : "Active",
+      duration: formatDuration((x.end ?? s.clock) - x.start),
+      avgTemp: (x.tempSum / Math.max(1, x.samples)).toFixed(1),
+      operator: x.operator,
+    })),
+    summary: [{ label: "Sessions", value: String(s.sessions.length) }],
+    note: "Simulated data from the test machines in this browser, not from real hardware.",
+    empty: "No sessions yet.",
+  });
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 pt-8 pb-10 md:px-6">
+    <div className="flex w-full flex-col gap-4 p-4">
       {/* HEADER */}
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div className="space-y-2">
           <h1 className="text-2xl font-semibold">Machine Control</h1>
-          <p className="text-lg text-muted-foreground">Live telemetry and session management</p>
+          <p className="text-base text-muted-foreground sm:text-lg">Live telemetry and session management</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex rounded-lg bg-secondary p-0.5" role="tablist" aria-label="Test machine">
@@ -166,7 +171,7 @@ export function MachineContent() {
       ) : null}
 
       {/* CARDS */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">
         <Stat
           label="Core temp"
           icon={<Thermometer />}
@@ -199,7 +204,7 @@ export function MachineContent() {
 
       {/* CHART + BATCH */}
       <div className="grid gap-4 lg:grid-cols-3">
-        <section className="rounded-xl border bg-card p-5 lg:col-span-2">
+        <section className="min-w-0 rounded-xl border bg-card p-4 sm:p-5 lg:col-span-2">
           <div className="mb-4 flex items-start justify-between gap-4">
             <div>
               <h2 className="font-medium">Core temperature</h2>
@@ -210,7 +215,7 @@ export function MachineContent() {
           <TempChart points={m.tempHistory} />
         </section>
 
-        <section className="flex flex-col gap-3 rounded-xl border bg-card p-5">
+        <section className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 sm:p-5">
           <h2 className="font-medium">Loaded batch</h2>
           {batch ? (
             <>
@@ -258,12 +263,12 @@ export function MachineContent() {
         </p>
       ) : (
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="flex flex-col gap-4 rounded-xl border bg-card p-5">
+        <section className="flex flex-col gap-4 rounded-xl border bg-card p-4 sm:p-5">
           <div>
             <h2 className="font-medium">Controls</h2>
             <p className="text-sm text-muted-foreground">Commands are confirmed and logged against your name.</p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap [&>button]:h-auto [&>button]:min-h-10 [&>button]:whitespace-normal">
             <Button
               type="button"
               className="h-10 gap-2"
@@ -299,14 +304,14 @@ export function MachineContent() {
           </div>
         </section>
 
-        <section className="flex flex-col gap-4 rounded-xl border border-dashed bg-card p-5">
+        <section className="flex flex-col gap-4 rounded-xl border border-dashed bg-card p-4 sm:p-5">
           <div>
             <h2 className="flex items-center gap-2 font-medium">
               <ShieldAlert className="size-4" /> Fault testing
             </h2>
             <p className="text-sm text-muted-foreground">Trigger failures to check the alarms and interlocks.</p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap [&>button]:h-auto [&>button]:min-h-10 [&>button]:whitespace-normal">
             <Button type="button" variant="outline" className="h-10 gap-2" onClick={() => sim.injectFault(m.id, "overheat")}>
               <Thermometer className="size-4" /> Overheat
             </Button>
@@ -329,16 +334,43 @@ export function MachineContent() {
 
       {/* SESSIONS */}
       <section className="flex flex-col gap-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <h2 className="text-lg font-medium">Session history</h2>
             <p className="text-sm text-muted-foreground">Every motor run on the test machines.</p>
           </div>
-          <Button variant="outline" className="gap-2" onClick={exportCsv} disabled={!s.sessions.length}>
-            <Download className="size-4" /> Export CSV
-          </Button>
+          <ExportMenu
+            title="Simulated machine sessions"
+            label="Export session history"
+            fileName="simulated-machine-sessions"
+            variant="outline"
+            disabled={!s.sessions.length}
+            getReport={sessionReport}
+          />
         </div>
         <div className="overflow-hidden rounded-xl border bg-card">
+          <ul className="flex flex-col gap-2 p-3 lg:hidden">
+            {s.sessions.length === 0 ? (
+              <li className="py-6 text-center text-sm text-muted-foreground">No sessions yet. Start a motor to record one.</li>
+            ) : (
+              sessionsPaged.rows.map((x) => (
+                <RecordCard
+                  key={x.id}
+                  title={x.id}
+                  aside={x.end ? formatDuration(x.end - x.start) : <span className="font-medium text-success">Active</span>}
+                  fields={[
+                    ["Machine", x.machineId],
+                    ["Batch", x.batchId ?? "—"],
+                    ["Avg temp", `${(x.tempSum / Math.max(1, x.samples)).toFixed(1)}°C`],
+                    ["Start", formatSimTime(x.start)],
+                    ["End", x.end ? formatSimTime(x.end) : "—"],
+                    ["Operator", x.operator],
+                  ]}
+                />
+              ))
+            )}
+          </ul>
+          <div className="hidden lg:block">
           <Table>
             <TableHeader>
               <TableRow>
@@ -377,6 +409,7 @@ export function MachineContent() {
               )}
             </TableBody>
           </Table>
+          </div>
           <TablePager {...sessionsPaged} />
         </div>
       </section>
@@ -398,12 +431,12 @@ function Stat({
   note: ReactNode;
 }) {
   return (
-    <div className="rounded-xl border bg-card p-5">
-      <div className="mb-4 flex items-center justify-between text-muted-foreground [&_svg]:size-4">
+    <div className="min-w-0 rounded-xl border bg-card p-3 sm:p-5">
+      <div className="mb-2 flex items-center justify-between sm:mb-4 text-muted-foreground [&_svg]:size-4">
         <p className="text-sm font-medium">{label}</p>
         {icon}
       </div>
-      <p className={cn("text-3xl font-bold", valueClass)}>{value}</p>
+      <p className={cn("text-2xl font-bold break-words sm:text-3xl", valueClass)}>{value}</p>
       <p className="mt-1 text-xs text-muted-foreground">{note}</p>
     </div>
   );

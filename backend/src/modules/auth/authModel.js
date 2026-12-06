@@ -28,6 +28,8 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: true, select: false },
     // Optional PH mobile number; used to text a staff member their pickup assignments.
     phone: { type: String, trim: true },
+    // Small profile photo as a data URL. Kept out of normal queries: it's only needed to display it.
+    avatar: { type: String, select: false },
     // Optional staff ID (private file reference; never sent to the browser as-is).
     idDocument: { type: String },
     role: { type: String, enum: ROLES, default: "staff", required: true },

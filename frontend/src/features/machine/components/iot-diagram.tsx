@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, useCallback } from "react";
 import { Cpu, Droplets, Globe, Server, Waves, Zap } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { showResult } from "@/shared/ui/result-modal";
@@ -172,6 +172,11 @@ export function IotDiagram({
     ts: new Date(clock).toISOString(),
   };
 
+  // The drawing is wider than a phone, so start in the middle, on the ESP32.
+  const centerDiagram = useCallback((node: HTMLDivElement | null) => {
+    if (node) node.scrollLeft = (node.scrollWidth - node.clientWidth) / 2;
+  }, []);
+
   const info = PARTS[selected];
   const part = (id: PartId) => ({
     onClick: () => setSelected(id),
@@ -185,7 +190,7 @@ export function IotDiagram({
   const signal = online ? "" : "opacity-35 [stroke-dasharray:6_6]";
 
   return (
-    <section className="flex flex-col gap-5 rounded-xl border bg-card p-5 animate-in fade-in">
+    <section className="flex min-w-0 flex-col gap-5 rounded-xl border bg-card p-4 animate-in fade-in sm:p-5">
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <div className="space-y-1">
           <h2 className="flex items-center gap-2 font-medium">
@@ -221,7 +226,8 @@ export function IotDiagram({
 
       <div className="grid gap-4 2xl:grid-cols-[1fr_19rem]">
         {/* ── Diagram ───────────────────────────────────────────── */}
-        <div className="overflow-x-auto rounded-lg bg-background/40">
+        <p className="-mb-3 text-center text-xs text-muted-foreground lg:hidden">Swipe sideways to see the whole diagram.</p>
+        <div ref={centerDiagram} className="min-w-0 overflow-x-auto rounded-lg bg-background/40">
           <svg viewBox="0 0 1080 620" className="block w-full min-w-200" role="img" aria-label="ESP32 wiring diagram">
             <defs>
               <linearGradient id="iot-silver" x1="0" y1="0" x2="1" y2="1">

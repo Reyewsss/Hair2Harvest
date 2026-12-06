@@ -17,19 +17,28 @@ const dateLabel = (ymd) => {
     : d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
 };
 
+/** "Mon, Dec 7, 2026 at 2:30 PM" */
+export const whenLabel = (date, time) => `${dateLabel(date)} at ${timeLabel(time)}`;
+
+const COPY = {
+  assigned: { lead: "You've been assigned a pickup", title: "New pickup assigned" },
+  rescheduled: { lead: "Your pickup was rescheduled", title: "Pickup rescheduled" },
+  reminder: { lead: "Reminder: you have a pickup coming up", title: "Upcoming pickup" },
+};
+
 function buildMessages({ staff, supplier, date, time, reason }) {
-  const when = `${dateLabel(date)} at ${timeLabel(time)}`;
+  const when = whenLabel(date, time);
   const where = [supplier.street, supplier.barangay].filter(Boolean).join(", ");
-  const lead = reason === "rescheduled" ? "Your pickup was rescheduled" : "You've been assigned a pickup";
+  const { lead, title } = COPY[reason] ?? COPY.assigned;
   const first = String(staff.firstName || staff.name || "there").split(" ")[0];
 
   const sms = `Hair2Harvest: ${lead} - ${supplier.shopName}${where ? ` (${where})` : ""} on ${when}.${
     supplier.phone ? ` Shop contact: ${supplier.phone}.` : ""
   }`;
 
-  const subject = `${reason === "rescheduled" ? "Pickup rescheduled" : "New pickup assigned"}: ${supplier.shopName}, ${dateLabel(date)}`;
+  const subject = `${title}: ${supplier.shopName}, ${dateLabel(date)}`;
   const html = layout({
-    title: reason === "rescheduled" ? "Pickup rescheduled" : "New pickup assigned",
+    title,
     preview: `${supplier.shopName} on ${when}`,
     body: [
       paragraph(`Hi ${escapeHtml(first)},`),
@@ -51,7 +60,7 @@ function buildMessages({ staff, supplier, date, time, reason }) {
 }
 
 /**
- * @param {{ staff: object, supplier: object, date: string, time: string, reason: "assigned"|"rescheduled" }} input
+ * @param {{ staff: object, supplier: object, date: string, time: string, reason: "assigned"|"rescheduled"|"reminder" }} input
  * @returns {Promise<{ sms: { sent: boolean, error?: string }, email: { sent: boolean, error?: string } }>}
  */
 export async function notifyAssignedStaff(input) {

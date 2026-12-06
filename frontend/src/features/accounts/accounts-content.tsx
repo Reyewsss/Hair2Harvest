@@ -354,7 +354,7 @@ export function AccountManagementContent() {
   }, [load]);
 
   const replace = (updated: Account) =>
-    setAccounts((list) => list.map((a) => (a.id === updated.id ? updated : a)));
+    setAccounts((list) => list.map((a) => (a.id === updated.id ? { ...a, ...updated } : a)));
 
   type Outcome = {
     type: "updated" | "deleted";
@@ -476,7 +476,7 @@ export function AccountManagementContent() {
   const pageRows = rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 pt-8 pb-10 md:px-6">
+    <div className="flex w-full flex-col gap-4 p-4">
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div className="space-y-2">
           <h1 className="text-2xl font-semibold">Account Management</h1>
@@ -575,8 +575,12 @@ export function AccountManagementContent() {
                   <TableRow key={a.id}>
                     <TableCell className="whitespace-normal">
                       <div className="flex items-center gap-3">
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold">
-                          {initials(a.name)}
+                        <span className="overflow-hidden flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold">
+                          {a.avatar ? (
+                            <img src={a.avatar} alt="" className="size-full object-cover" />
+                          ) : (
+                            initials(a.name)
+                          )}
                         </span>
                         <div className="min-w-0 space-y-1">
                           <p className="truncate font-medium">

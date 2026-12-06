@@ -14,7 +14,9 @@ export const FIELDS = {
   otpMaxAttempts: { type: "int", min: 3, max: 10, default: 5 },
   otpResendSeconds: { type: "int", min: 15, max: 600, default: 60 },
   staffRequiresOtp: { type: "bool", default: false },
+  // The session length. The name predates the unit choice: it counts minutes when sessionInMinutes is on.
   sessionHours: { type: "int", min: 1, max: 72, default: 8 },
+  sessionInMinutes: { type: "bool", default: false },
 };
 
 export const DEFAULTS = Object.fromEntries(Object.entries(FIELDS).map(([k, f]) => [k, f.default]));

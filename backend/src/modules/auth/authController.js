@@ -6,6 +6,7 @@ import { OTP_ROLES } from "./utils/permissions.js";
 import { EMAIL_RE, validatePassword } from "./utils/passwordPolicy.js";
 import { current } from "../security/securitySettings.js";
 import { canSendOtp, checkOtp, issueOtp } from "./utils/otp.js";
+import { countUnknownFailure, lockUnknown, unknownLockUntil } from "./utils/unknownAttempts.js";
 import {
   clearAuthCookie,
   COOKIE_NAME,
@@ -57,6 +58,30 @@ const finishLogin = async (req, res, user) => {
   return res.json({ user: user.toSafeJSON() });
 };
 
+// The answers to a failed sign-in. Real and unknown emails share them, so they can't be told apart.
+const wrongPassword = (res, left) =>
+  res.status(401).json({
+    message: `Invalid email or password. ${left} attempt${left === 1 ? "" : "s"} left.`,
+  });
+
+const lockedOut = (res, retryAfter) => {
+  res.set("Retry-After", String(retryAfter));
+  return res.status(429).json({
+    message: `Too many failed attempts. Try again in ${retryAfter} second${retryAfter === 1 ? "" : "s"}.`,
+    retryAfter,
+  });
+};
+
+// The same counting for an email with no account. There is nobody to email.
+async function registerUnknownFailure(res, email) {
+  const { loginMaxAttempts: maxAttempts, loginLockoutSeconds } = current();
+  const failures = await countUnknownFailure(email);
+  if (failures < maxAttempts) return wrongPassword(res, maxAttempts - failures);
+
+  await lockUnknown(email, new Date(Date.now() + loginLockoutSeconds * 1000));
+  return lockedOut(res, loginLockoutSeconds);
+}
+
 // Counts a wrong password; at the limit, locks the account and emails the recent attempts.
 async function registerFailure(req, res, user) {
   const maxAttempts = current().loginMaxAttempts;
@@ -68,12 +93,7 @@ async function registerFailure(req, res, user) {
     { new: true },
   ).select("+failedLogins");
 
-  if (updated.failedAttempts < maxAttempts) {
-    const left = maxAttempts - updated.failedAttempts;
-    return res.status(401).json({
-      message: `Invalid email or password. ${left} attempt${left === 1 ? "" : "s"} left.`,
-    });
-  }
+  if (updated.failedAttempts < maxAttempts) return wrongPassword(res, maxAttempts - updated.failedAttempts);
 
   const attempts = updated.failedLogins.map((a) => a.toObject());
   const lockUntil = new Date(Date.now() + lockoutMs);
@@ -99,12 +119,7 @@ async function registerFailure(req, res, user) {
     resetMinutes: LOCKOUT_LINK_MINUTES,
   }).catch((error) => console.error("Failed-attempts email error:", error.message));
 
-  const retryAfter = Math.ceil(lockoutMs / 1000);
-  res.set("Retry-After", String(retryAfter));
-  return res.status(429).json({
-    message: `Too many failed attempts. Try again in ${retryAfter} seconds.`,
-    retryAfter,
-  });
+  return lockedOut(res, Math.ceil(lockoutMs / 1000));
 }
 
 /** POST /auth/login */
@@ -119,21 +134,17 @@ export const login = async (req, res) => {
   const user = await User.findOne({ email }).select("+password +otp");
 
   // 🔒 Locked out: don't even check the password until the lock expires.
-  if (user?.lockUntil && user.lockUntil > new Date()) {
-    const retryAfter = Math.ceil((user.lockUntil - Date.now()) / 1000);
+  const lockUntil = user ? user.lockUntil : await unknownLockUntil(email);
+  if (lockUntil && lockUntil > new Date()) {
     await recordAudit({
       req,
-      actor: { name: user.name, _id: user._id },
+      actor: { name: user?.name ?? email, _id: user?._id },
       action: "login-failed",
       module: "auth",
-      item: user.email,
+      item: email,
       remarks: "Attempt while locked out",
     });
-    res.set("Retry-After", String(retryAfter));
-    return res.status(429).json({
-      message: `Too many failed attempts. Try again in ${retryAfter} second${retryAfter === 1 ? "" : "s"}.`,
-      retryAfter,
-    });
+    return lockedOut(res, Math.ceil((lockUntil - Date.now()) / 1000));
   }
 
   const passwordOk = await bcrypt.compare(password, user?.password ?? DUMMY_HASH);
@@ -148,8 +159,7 @@ export const login = async (req, res) => {
       item: email,
       remarks: user ? "Wrong password" : "Unknown email",
     });
-    if (user) return registerFailure(req, res, user);
-    return res.status(401).json({ message: "Invalid email or password." });
+    return user ? registerFailure(req, res, user) : registerUnknownFailure(res, email);
   }
 
   if (!user.isActive) {
@@ -355,4 +365,10 @@ export const logout = async (req, res) => {
 };
 
 /** GET /auth/me */
-export const me = (req, res) => res.json({ user: req.user.toSafeJSON() });
+// Time left is sent as a duration, so a wrong clock on the visitor's device doesn't matter.
+export const me = (req, res) =>
+  res.json({
+    user: req.user.toSafeJSON(),
+    sessionExpiresIn: Math.max(0, req.session.expiresAt - Math.floor(Date.now() / 1000)),
+    sessionLength: req.session.expiresAt - req.session.issuedAt,
+  });

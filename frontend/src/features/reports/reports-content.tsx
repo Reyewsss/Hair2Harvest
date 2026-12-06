@@ -1,20 +1,9 @@
 // features/reports/reports-content.tsx
 // Live reports built from real pickups and inventory (server) and the machine/compost simulator.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FileDown, FileSpreadsheet, Printer, RefreshCw, Search } from "lucide-react";
-import { toast } from "sonner";
-import { buttonVariants } from "@/shared/ui/button";
+import { RefreshCw, Search } from "lucide-react";
 import { ActionButton } from "@/shared/ui/action-button";
 import { Skeleton } from "@/shared/ui/skeleton";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/shared/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/shared/ui/table";
 import { TablePager, usePaged } from "@/shared/ui/table-pager";
 import { clearApiCache, errorMessage } from "@/lib/api";
@@ -24,7 +13,8 @@ import { pickupsApi } from "@/features/suppliers/suppliers-api";
 import { useSimulation } from "@/features/simulation/sim-store";
 import { REPORT_CATEGORIES, type ReportCategory } from "./data/reports-data";
 import { DEFAULT_REPORT_CATEGORY, isReportCategory } from "./data/reports-nav";
-import { buildReport, downloadCsv, filterOptions, printReport, type ReportFilters } from "./report-engine";
+import { buildReport, filterOptions, type ReportFilters } from "./report-engine";
+import { ExportMenu } from "./export-menu";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
@@ -109,29 +99,18 @@ export function ReportsContent({ category }: { category?: string }) {
 
   const needsServer = activeCategory === "collection" || activeCategory === "traceability";
   const waiting = needsServer && loading && !data;
-  const subtitle = [
-    info?.label,
-    USES_DATES.includes(activeCategory) && (filters.from || filters.to) ? `${filters.from || "start"} to ${filters.to || "today"}` : "",
-    filters.shop,
-    filters.batch,
-    `Generated ${new Date().toLocaleString()}`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  const fileName = `${activeCategory}-report-${today()}.csv`;
-
-  const exportCsv = () => {
-    if (report.rows.length === 0) return toast.info("Nothing to export with these filters.");
-    downloadCsv(fileName, report);
-    toast.success(`Saved ${fileName}`);
-  };
-  const exportPrint = () => {
-    if (report.rows.length === 0) return toast.info("Nothing to print with these filters.");
-    if (!printReport(info?.label ?? "Report", subtitle, report)) toast.error("Allow pop-ups to print or save as PDF.");
-  };
+  const subtitle = () =>
+    [
+      info?.label,
+      USES_DATES.includes(activeCategory) && (filters.from || filters.to) ? `${filters.from || "start"} to ${filters.to || "today"}` : "",
+      filters.shop,
+      filters.batch,
+    ]
+      .filter(Boolean)
+      .join(" · ");
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 pt-8 pb-10 md:px-6">
+    <div className="flex w-full flex-col gap-4 p-4">
       {/* HEADER */}
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div className="space-y-2">
@@ -141,24 +120,12 @@ export function ReportsContent({ category }: { category?: string }) {
 
         <div className="flex items-center gap-2">
           {needsServer ? <ActionButton icon={RefreshCw} label="Refresh" variant="outline" tone="muted" loading={loading} onClick={reload} /> : null}
-          <DropdownMenu>
-            <DropdownMenuTrigger type="button" className={buttonVariants({ className: "gap-2" })}>
-              <FileDown className="size-4" /> Export
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              {/* Base UI requires a label to sit inside a group, or opening the menu throws. */}
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>Export this report</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={exportCsv} className="cursor-pointer gap-2">
-                  <FileSpreadsheet className="size-4 text-green-600" /> CSV (opens in Excel)
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={exportPrint} className="cursor-pointer gap-2">
-                  <Printer className="size-4" /> Print / Save as PDF
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <ExportMenu
+            title={info?.label ?? "Report"}
+            subtitle={subtitle}
+            fileName={`${activeCategory}-report`}
+            getReport={() => report}
+          />
         </div>
       </div>
 

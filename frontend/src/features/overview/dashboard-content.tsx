@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Cog,
-  Download,
   FlaskConical,
   Layers,
   Search,
@@ -54,6 +53,7 @@ import {
   type StreamTable,
 } from "./data/overview-data.tsx";
 import { auditApi, type AuditEntry } from "@/features/audit/audit-api";
+import { ExportMenu } from "@/features/reports/export-menu";
 import { useAuth } from "@/features/auth/context/auth-context";
 import { api } from "@/lib/api";
 import { pickupsApi } from "@/features/suppliers/suppliers-api";
@@ -212,7 +212,7 @@ ${activeBatches.length} active, ${activeBatches.filter((b) => b.stage === "compo
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-10 px-4 pt-8 pb-10 md:px-6">
+    <div className="flex w-full flex-col gap-4 p-4">
       <OverviewSection
         roleLabel={config.label}
         metrics={config.metrics.map((id) => metricsMap[id])}
@@ -974,6 +974,43 @@ function AuditSection() {
     void load();
   }, [search, module, from, to]);
 
+  // The table holds only the latest 100, so the export fetches every matching entry.
+  const buildExport = async () => {
+    const all: AuditEntry[] = [];
+    for (let page = 1; all.length < 10_000; page++) {
+      const res = await auditApi.list({
+        search: search.trim() || undefined,
+        module: module !== "all" ? module : undefined,
+        from: from || undefined,
+        to: to || undefined,
+        limit: 200,
+        page,
+      });
+      all.push(...res.entries);
+      if (res.entries.length === 0 || all.length >= res.total) break;
+    }
+    return {
+      columns: [
+        { key: "time", label: "Time" },
+        { key: "user", label: "User" },
+        { key: "module", label: "Module" },
+        { key: "action", label: "Action" },
+        { key: "item", label: "Item" },
+        { key: "remarks", label: "Remarks" },
+      ],
+      rows: all.map((e) => ({
+        time: new Date(e.createdAt).toLocaleString(),
+        user: e.user,
+        module: e.module,
+        action: e.action,
+        item: e.item,
+        remarks: e.remarks ?? "",
+      })),
+      summary: [{ label: "Entries", value: String(all.length) }],
+      empty: "No audit entries match these filters.",
+    };
+  };
+
   // Arriving from the notification bell's "View all" on another page:
   // scroll once after the first load, then drop the hash so later visits
   // to the Dashboard tab (or filter changes) don't scroll again.
@@ -1008,17 +1045,21 @@ function AuditSection() {
             deleted.
           </p>
         </div>
-        <Button
-          type="button"
-          className="h-10 gap-1 px-3.5"
-          onClick={() => {
-            auditApi.exportCsv();
-            toast.success("Audit trail exported.");
-          }}
-        >
-          <Download className="size-4" />
-          Export CSV
-        </Button>
+        <ExportMenu
+          title="Audit Trail"
+          label="Export entries matching filters"
+          fileName="audit-trail"
+          subtitle={() =>
+            [
+              module !== "all" ? `Module: ${module}` : "All modules",
+              from || to ? `${from || "start"} to ${to || "today"}` : "",
+              search.trim() ? `Search: ${search.trim()}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          }
+          getReport={buildExport}
+        />
       </div>
 
       <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:justify-between">

@@ -8,6 +8,8 @@ export interface Account {
   name: string;
   email: string;
   phone?: string;
+  /** Profile photo as a data URL. Only the account list sends it. */
+  avatar?: string | null;
   /** True when a staff ID file is on record (the file itself is only served to account managers). */
   hasIdDocument?: boolean;
   role: Role;

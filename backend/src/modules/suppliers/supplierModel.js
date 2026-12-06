@@ -52,7 +52,8 @@ const supplierSchema = new mongoose.Schema(
     operatingHours: { type: operatingHoursSchema, required: true },
     pickupFrequency: {
       type: String,
-      enum: ["weekly", "biweekly", "monthly"],
+      // The form offers nightly, twice-weekly and weekly; the other two are older values.
+      enum: ["nightly", "twice-weekly", "weekly", "biweekly", "monthly"],
       default: "weekly",
     },
     weeklyVolumeKg: { type: Number, min: 0, default: 0 },

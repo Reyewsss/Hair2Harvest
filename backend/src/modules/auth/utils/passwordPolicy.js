@@ -1,5 +1,16 @@
 import { current } from "../../security/securitySettings.js";
 
+/** The rules in force now, for the password checklists in the app. */
+export function passwordPolicy() {
+  const s = current();
+  return {
+    minLength: s.passwordMinLength,
+    requireMixedCase: s.passwordRequireMixedCase,
+    requireNumber: s.passwordRequireNumber,
+    requireSymbol: s.passwordRequireSymbol,
+  };
+}
+
 // Returns an error message, or null when the password is acceptable.
 export function validatePassword(password) {
   if (typeof password !== "string" || password.length === 0) return "Password is required.";

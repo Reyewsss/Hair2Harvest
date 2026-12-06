@@ -75,7 +75,7 @@ export function PageSkeleton({
       role="status"
       aria-busy="true"
       aria-label="Loading"
-      className={cn("mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 pt-8 pb-10 md:px-6", className)}
+      className={cn("flex w-full flex-col gap-4 p-4", className)}
     >
       <div className="space-y-3">
         <Skeleton className="h-7 w-56" />

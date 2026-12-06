@@ -88,7 +88,8 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         <DashboardSidebar />
 
         {/* Main content area pulled away from the edges to match the floating sidebar */}
-        <main className="flex flex-1 flex-col overflow-hidden ml-6 p-3 pl-0">
+        {/* Phones have no side-by-side sidebar, so the margins around the content shrink. */}
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden p-2 md:ml-6 md:p-3 md:pl-0">
           {/* Floating Topbar */}
           <div className="h2h-enter-down sticky top-0 z-50 w-full bg-sidebar rounded-xl border border-border/50 shadow-sm mb-3">
             <DashboardTopbar />
@@ -97,7 +98,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
           {/* Floating Content Area */}
           <div
             ref={contentRef}
-            className="h2h-enter-up flex-1 overflow-y-auto bg-background rounded-xl border border-border/50 shadow-sm p-4"
+            className="h2h-enter-up flex-1 overflow-y-auto bg-background rounded-xl border border-border/50 shadow-sm md:p-4"
           >
             {/* Keyed by page: each navigation remounts it, replaying the page + container
                 animations in dashboard.css (.h2h-page). */}

@@ -9,9 +9,11 @@ import { useAuth } from "../context/auth-context";
 const LoginPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login } = useAuth();
+  const { login, sessionExpired } = useAuth();
 
-  const notice = (location.state as { notice?: string } | null)?.notice ?? "";
+  const notice = sessionExpired
+    ? "Your session expired, please sign in again."
+    : ((location.state as { notice?: string } | null)?.notice ?? "");
 
   const [formData, setFormData] = useState({
     email: "",
@@ -68,7 +70,7 @@ const LoginPage = () => {
 
         <form onSubmit={handleSubmit}>
           {notice && (
-            <div className="mb-4 p-3 bg-[#F5FFDB] border border-[#E3DBBB] rounded-lg">
+            <div role="status" className="mb-4 p-3 bg-[#F5FFDB] border border-[#E3DBBB] rounded-lg">
               <p className="text-[12px] text-[#41431B] text-center">{notice}</p>
             </div>
           )}
@@ -148,6 +150,12 @@ const LoginPage = () => {
             className="block text-center mt-4 text-[13px] font-medium text-[#AEB784] transition-colors duration-300 hover:text-[#41431B]"
           >
             Forgot Password?
+          </Link>
+          <Link
+            to="/privacy"
+            className="block text-center mt-3 text-[12px] text-gray-400 transition-colors duration-300 hover:text-[#41431B]"
+          >
+            Privacy Notice
           </Link>
         </form>
       </div>

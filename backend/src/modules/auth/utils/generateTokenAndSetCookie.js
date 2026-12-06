@@ -3,7 +3,7 @@ import jwt from "jsonwebtoken";
 import { current } from "../../security/securitySettings.js";
 
 export const COOKIE_NAME = "h2h_token";
-const sessionHours = () => current().sessionHours;
+const sessionSeconds = () => current().sessionHours * (current().sessionInMinutes ? 60 : 3600);
 
 const baseCookie = () => {
   const production = process.env.NODE_ENV === "production";
@@ -18,13 +18,13 @@ const baseCookie = () => {
 
 /**
  * Signs a session token and sets it as an httpOnly browser-session cookie
- * (gone when the browser closes); the token itself lasts the "session hours" security setting.
+ * (gone when the browser closes); the token itself lasts the "session length" security setting.
  */
 export function generateTokenAndSetCookie(res, user) {
   const token = jwt.sign(
     { id: user.id, role: user.role, tv: user.tokenVersion, purpose: "session" },
     process.env.JWT_SECRET,
-    { expiresIn: `${sessionHours()}h`, jwtid: randomUUID() }, // the id lets sign-out revoke it
+    { expiresIn: sessionSeconds(), jwtid: randomUUID() }, // the id lets sign-out revoke it
   );
   res.cookie(COOKIE_NAME, token, baseCookie());
   return token;

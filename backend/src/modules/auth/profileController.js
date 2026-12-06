@@ -3,6 +3,8 @@ import Audit from "../audit/auditModel.js";
 import { recordAudit } from "../audit/auditController.js";
 import { validatePassword } from "./utils/passwordPolicy.js";
 import { generateTokenAndSetCookie } from "./utils/generateTokenAndSetCookie.js";
+import { User } from "./authModel.js";
+import { isImageDataUrl } from "../../utils/fileCheck.js";
 
 // Self-service endpoints for the signed-in user (req.user comes from verifyToken).
 // Role, email and active status are deliberately not editable here; admins manage those.
@@ -36,6 +38,36 @@ export const updateProfile = async (req, res) => {
     });
   }
   res.json({ user: user.toSafeJSON() });
+};
+
+// The browser sends a 256px JPEG (usually well under 50 KB); this is the ceiling.
+const MAX_AVATAR_CHARS = 90_000;
+
+const auditPhoto = (req, remarks) =>
+  recordAudit({ req, action: "profile-update", module: "auth", item: req.user.email, itemId: req.user._id.toString(), remarks });
+
+/** GET /auth/avatar */
+export const getAvatar = async (req, res) => {
+  const user = await User.findById(req.user._id).select("+avatar");
+  res.json({ avatar: user?.avatar ?? null });
+};
+
+/** PUT /auth/avatar  { image: "data:image/jpeg;base64,..." } */
+export const setAvatar = async (req, res) => {
+  const image = req.body?.image;
+  if (typeof image !== "string" || image.length > MAX_AVATAR_CHARS || !isImageDataUrl(image)) {
+    return res.status(400).json({ message: "Choose a JPG or PNG picture." });
+  }
+  await User.updateOne({ _id: req.user._id }, { $set: { avatar: image } });
+  await auditPhoto(req, "Profile photo updated");
+  res.json({ message: "Photo updated." });
+};
+
+/** DELETE /auth/avatar */
+export const removeAvatar = async (req, res) => {
+  await User.updateOne({ _id: req.user._id }, { $unset: { avatar: "" } });
+  await auditPhoto(req, "Profile photo removed");
+  res.json({ message: "Photo removed." });
 };
 
 /** POST /auth/change-password  { currentPassword, newPassword } */

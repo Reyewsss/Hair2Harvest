@@ -48,8 +48,9 @@ const findTarget = async (req, res) => {
 };
 
 export const listAccounts = async (_req, res) => {
-  const users = await User.find().sort({ createdAt: -1 });
-  res.json({ accounts: users.map((u) => u.toSafeJSON()) });
+  // Profile photos are left out of normal queries, so ask for them here.
+  const users = await User.find().select("+avatar").sort({ createdAt: -1 });
+  res.json({ accounts: users.map((u) => ({ ...u.toSafeJSON(), avatar: u.avatar ?? null })) });
 };
 
 export const createAccount = async (req, res) => {

@@ -20,14 +20,12 @@ import {
 import {
   formatDate,
   formatTime,
-  fmtSacks,
 } from "@/features/inventory/data/inventory-data";
 import {
   defaultReminderMessage,
   formatAddress,
   frequencyLabel,
   hasPin,
-  historySummary,
   nextPickupLabel,
   sampleCollectors,
   windowLabel,
@@ -40,6 +38,7 @@ import { LogPickupForm } from "../components/log-pickup-form";
 import { SmsReminderForm } from "../components/sms-reminder-form";
 import { ShopMap } from "../components/supplier-map";
 import { SupplierLink } from "../components/supplier-link";
+import { ShopHistory } from "../components/shop-history";
 import { HairTypeBadge, StatusBadge } from "../components/supplier-shared";
 import { pickupsApi } from "../suppliers-api";
 import { showResult } from "@/shared/ui/result-modal";
@@ -104,7 +103,7 @@ export function SupplierProfilePage({
 
   if (!supplier) {
     return (
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pt-8 pb-10 md:px-6">
+      <div className="flex w-full flex-col gap-4 p-4">
         {backLink}
         <p className="text-lg text-muted-foreground">
           That shop could not be found.
@@ -119,17 +118,6 @@ export function SupplierProfilePage({
   const canApprove = mayApprove && !archived;
 
   const close = () => setDrawer(null);
-
-  // 👇 summary computed HERE (historySummary is imported, not defined here)
-  const summary = historySummary(
-    liveHistory.map((h) => ({
-      id: h._id,
-      date: h.scheduledDate,
-      collector: h.collectedBy?.name || "—",
-      sacks: h.sacks || 0,
-      grade: "A",
-    })),
-  );
 
   const canLog = supplier.status === "enrolled";
 
@@ -151,7 +139,7 @@ export function SupplierProfilePage({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 pt-8 pb-10 md:px-6">
+    <div className="flex w-full flex-col gap-4 p-4">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="space-y-3">
           {backLink}
@@ -254,13 +242,9 @@ export function SupplierProfilePage({
           </section> */}
 
           <section className="flex flex-col gap-4">
-            <div className="space-y-2">
-              <h2 className="text-lg font-medium">Pickup history</h2>
-              <p className="text-sm text-muted-foreground">
-                {summary.pickups} pickup{summary.pickups === 1 ? "" : "s"} ·{" "}
-                {fmtSacks(summary.sacks)}
-              </p>
-            </div>
+            <h2 className="text-lg font-medium">Pickup history</h2>
+
+            {loadingHistory ? null : <ShopHistory pickups={liveHistory} />}
 
             <Table className="min-w-160">
               <colgroup>

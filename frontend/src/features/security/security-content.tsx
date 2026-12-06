@@ -1,3 +1,5 @@
+import { FileText } from "lucide-react";
+import { DashboardLink } from "@/features/dashboard-shell/components/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/shared/ui/button";
@@ -48,7 +50,7 @@ const sections: { title: string; description: string; rows: Row[] }[] = [
     title: "Sessions",
     description: "Changes apply to people who sign in after you save.",
     rows: [
-      { key: "sessionHours", label: "Normal session length", hint: "Signed out after this, or when the browser closes.", unit: "hours" },
+      { key: "sessionHours", label: "Normal session length", hint: "Signed out after this, or when the browser closes. Minutes is for testing." },
     ],
   },
 ];
@@ -79,7 +81,7 @@ export function SecurityContent() {
 
   if (!draft || !saved || !fields) {
     return error ? (
-      <p className="mx-auto max-w-7xl px-4 pt-8 text-destructive md:px-6">{error}</p>
+      <p className="p-4 text-destructive">{error}</p>
     ) : (
       <PageSkeleton variant="form" />
     );
@@ -141,16 +143,20 @@ export function SecurityContent() {
     });
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 px-4 pt-8 pb-10 md:px-6">
+    <div className="flex w-full flex-col gap-4 p-4">
       <div className="space-y-2">
         <h1 className="text-2xl font-semibold">Security Control</h1>
         <p className="text-lg text-muted-foreground">
           Security rules for the whole system. Only a Super Admin can change them, and every change is logged.
         </p>
+        <DashboardLink href="/security/document" className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
+          <FileText className="size-4" />
+          Security document: threats, controls and testing
+        </DashboardLink>
       </div>
 
       {sections.map((section) => (
-        <section key={section.title} className="flex flex-col gap-4 rounded-xl border p-5">
+        <section key={section.title} className="flex flex-col gap-2 rounded-xl border p-4">
           <div>
             <h2 className="text-lg font-semibold">{section.title}</h2>
             <p className="text-sm text-muted-foreground">{section.description}</p>
@@ -159,8 +165,11 @@ export function SecurityContent() {
             {section.rows.map((row) => {
               const info = fields[row.key];
               const value = draft[row.key];
+              // The session row has its own unit checkboxes, and a label can't wrap several controls.
+              const hasUnitChoice = row.key === "sessionHours";
+              const Wrapper = hasUnitChoice ? "div" : "label";
               return (
-                <label key={row.key} className="flex items-center justify-between gap-4 py-3">
+                <Wrapper key={row.key} className="flex flex-wrap items-center justify-between gap-4 py-2.5">
                   <span className="flex flex-col">
                     <span className="text-sm font-medium">{row.label}</span>
                     {row.hint ? <span className="text-xs text-muted-foreground">{row.hint}</span> : null}
@@ -180,16 +189,36 @@ export function SecurityContent() {
                         min={info.min}
                         max={info.max}
                         step={1}
+                        aria-label={row.label}
                         value={Number.isNaN(value) ? "" : String(value)}
                         onChange={(e) => set(row.key, e.target.value === "" ? NaN : Number(e.target.value))}
                       />
-                      <span className="w-20">{row.unit}</span>
+                      {hasUnitChoice ? (
+                        <span role="group" aria-label="Session length unit" className="flex gap-3">
+                          {[
+                            { label: "Minutes", minutes: true },
+                            { label: "Hours", minutes: false },
+                          ].map((unit) => (
+                            <label key={unit.label} className="flex cursor-pointer items-center gap-1.5">
+                              <input
+                                type="checkbox"
+                                className="size-4 accent-[var(--primary)]"
+                                checked={draft.sessionInMinutes === unit.minutes}
+                                onChange={() => set("sessionInMinutes", unit.minutes)}
+                              />
+                              {unit.label}
+                            </label>
+                          ))}
+                        </span>
+                      ) : (
+                        <span className="w-20">{row.unit}</span>
+                      )}
                       <span className="hidden w-24 text-xs sm:inline">
                         {info.min}–{info.max}
                       </span>
                     </span>
                   )}
-                </label>
+                </Wrapper>
               );
             })}
           </div>

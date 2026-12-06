@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import DashboardLayout from "../../dashboard-shell/dashboard-layout";
 import { AccountManagementContent } from "../../accounts/accounts-content";
 import { SecurityContent } from "../../security/security-content";
+import { SecurityDocument } from "../../security/security-document";
 import { ReportsContent } from "../../reports/reports-content";
 import { DashboardContent } from "../dashboard-content";
 import {
@@ -44,6 +45,8 @@ function DashboardRoute() {
     content = <AccountManagementContent />;
   } else if (pathname === "/security") {
     content = <SecurityContent />;
+  } else if (pathname === "/security/document") {
+    content = <SecurityDocument />;
   } else if (pathname === "/inventory") {
     content = <InventoryContent />;
   } else if (pathname.startsWith("/inventory/")) {

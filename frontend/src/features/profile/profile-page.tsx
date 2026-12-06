@@ -1,35 +1,34 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import {
   CalendarDays,
+  Camera,
   Check,
   Clock,
   Eye,
   EyeOff,
   KeyRound,
+  Loader2,
   Mail,
+  Trash2,
   ShieldCheck,
   UserRound,
 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
+import { confirm } from "@/shared/ui/modal";
+import { removeAvatar, uploadAvatar, useAvatar } from "./avatar";
 import { showResult } from "@/shared/ui/result-modal";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/features/auth/context/auth-context";
 import { authApi, type ActivityEntry } from "@/features/auth/auth-api";
 import { ROLE_LABELS } from "@/features/auth/permissions";
+import { usePasswordRules } from "@/features/auth/password-rules";
 
 /* "My profile": the signed-in user's own details, loaded fresh from /auth/me.
  * They can change their name and password; role, email and status are admin-managed. */
 
 const fieldClass =
   "h-10 w-full rounded-lg border-none bg-secondary px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60";
-
-// Mirrors backend/src/modules/auth/utils/passwordPolicy.js
-const passwordRules = [
-  { label: "At least 8 characters", test: (p: string) => p.length >= 8 },
-  { label: "Upper and lowercase letters", test: (p: string) => /[a-z]/.test(p) && /[A-Z]/.test(p) },
-  { label: "At least one number", test: (p: string) => /\d/.test(p) },
-];
 
 const initialsOf = (name: string) =>
   name
@@ -80,7 +79,7 @@ export function ProfilePage() {
   if (!user) return null;
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 pt-8 pb-10 md:px-6">
+    <div className="flex w-full flex-col gap-4 p-4">
       <div className="space-y-2">
         <h1 className="text-2xl font-semibold">My Profile</h1>
         <p className="text-lg text-muted-foreground">
@@ -94,9 +93,7 @@ export function ProfilePage() {
           <section className="flex h-full flex-col overflow-hidden rounded-xl border bg-card">
             <div className="h-20 bg-primary/90" />
             <div className="-mt-10 flex flex-col items-center px-5 pb-5 text-center">
-              <span className="flex size-20 items-center justify-center rounded-full border-4 border-card bg-secondary text-2xl font-semibold text-foreground">
-                {initialsOf(user.name)}
-              </span>
+              <ProfilePhoto userId={user.id} name={user.name} />
               <h2 className="mt-3 text-lg font-semibold">{user.name}</h2>
               <p className="text-sm break-all text-muted-foreground">{user.email}</p>
               <div className="mt-3 flex flex-wrap justify-center gap-2">
@@ -126,6 +123,70 @@ export function ProfilePage() {
         <DetailsForm />
         <RecentActivity />
         <PasswordForm />
+      </div>
+    </div>
+  );
+}
+
+/** The round photo (or initials) with buttons to upload, change or remove it. */
+function ProfilePhoto({ userId, name }: { userId: string; name: string }) {
+  const photo = useAvatar(userId);
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+
+  const run = async (action: () => Promise<void>, done: string, failed: string) => {
+    setBusy(true);
+    try {
+      await action();
+      showResult({ type: "updated", title: done });
+    } catch (err) {
+      showResult({ type: "error", title: failed, message: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const choose = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = ""; // lets the same file be picked again
+    if (file) void run(() => uploadAvatar(userId, file), "Photo updated", "Couldn't upload photo");
+  };
+
+  return (
+    <div className="flex flex-col items-center gap-2">
+      <div className="relative flex size-24 items-center justify-center overflow-hidden rounded-full border-4 border-card bg-secondary text-2xl font-semibold text-foreground">
+        {photo ? <img src={photo} alt={`Photo of ${name}`} className="size-full object-cover" /> : initialsOf(name)}
+        {busy ? (
+          <span className="absolute inset-0 flex items-center justify-center bg-black/50">
+            <Loader2 className="size-6 animate-spin text-white" aria-label="Saving photo" />
+          </span>
+        ) : null}
+      </div>
+      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={choose} />
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button type="button" variant="secondary" size="sm" className="gap-1.5" disabled={busy} onClick={() => input.current?.click()}>
+          <Camera className="size-3.5" /> {photo ? "Change photo" : "Upload photo"}
+        </Button>
+        {photo ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="gap-1.5 text-destructive"
+            disabled={busy}
+            onClick={() =>
+              confirm({
+                title: "Remove your photo?",
+                description: "Your initials will be shown instead.",
+                confirmLabel: "Remove",
+                variant: "destructive",
+                onConfirm: () => run(() => removeAvatar(userId), "Photo removed", "Couldn't remove photo"),
+              })
+            }
+          >
+            <Trash2 className="size-3.5" /> Remove
+          </Button>
+        ) : null}
       </div>
     </div>
   );
@@ -298,6 +359,7 @@ function PasswordInput({
 }
 
 function PasswordForm() {
+  const passwordRules = usePasswordRules();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -345,7 +407,7 @@ function PasswordForm() {
             <PasswordInput value={confirm} onChange={setConfirm} autoComplete="new-password" />
           </Field>
         </div>
-        <ul className="grid gap-1.5 text-xs sm:grid-cols-3">
+        <ul className="grid gap-1.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
           {passwordRules.map((rule) => {
             const ok = rule.test(next);
             return (

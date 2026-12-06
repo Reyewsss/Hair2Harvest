@@ -570,6 +570,12 @@ export function PickupScheduleView() {
   ).length;
   const isToday = date === now.date;
 
+  // Still "scheduled" after its date and time: nobody has collected it. `now` ticks, so a row
+  // turns overdue without a reload. Both sides are Philippine time.
+  const isOverdue = (p: any) =>
+    p.status === "scheduled" &&
+    `${p.scheduledDate?.slice(0, 10)}T${p.scheduledTime}` < `${now.date}T${now.time}`;
+
   // Active pickups on dates other than the one selected above.
   const upcomingPickups = allActive.filter(
     (p) => p.scheduledDate?.slice(0, 10) !== date,
@@ -617,7 +623,7 @@ export function PickupScheduleView() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 pt-8 pb-10 md:px-6">
+    <div className="flex w-full flex-col gap-4 p-4">
       {/* Header */}
       <div className="space-y-3">
         <SupplierLink
@@ -835,7 +841,14 @@ export function PickupScheduleView() {
                       )}
                     </TableCell>
                     <TableCell>
-                      <PickupStatusBadge status={p.status} />
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <PickupStatusBadge status={p.status} />
+                        {isOverdue(p) ? (
+                          <span className="rounded-full bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive">
+                            Overdue
+                          </span>
+                        ) : null}
+                      </div>
                     </TableCell>
                     <TableCell className="pr-5 text-right">
                       {renderActions(p)}
@@ -902,7 +915,14 @@ export function PickupScheduleView() {
                       <PersonCell name={resolveStaff(p.assignedTo)?.name} />
                     </TableCell>
                     <TableCell>
-                      <PickupStatusBadge status={p.status} />
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <PickupStatusBadge status={p.status} />
+                        {isOverdue(p) ? (
+                          <span className="rounded-full bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive">
+                            Overdue
+                          </span>
+                        ) : null}
+                      </div>
                     </TableCell>
                     <TableCell className="pr-5 text-right">
                       {renderActions(p)}

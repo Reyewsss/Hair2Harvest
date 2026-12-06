@@ -14,6 +14,9 @@ import {
 } from "@/shared/ui/dropdown-menu";
 import { SidebarTrigger } from "@/shared/ui/sidebar";
 import { useTheme } from "./theme-provider";
+import { SecurityNotifications } from "./security-notifications";
+import { useAuth } from "@/features/auth/context/auth-context";
+import { isAdminRole } from "@/features/auth/permissions";
 import {
   formatRelativeTime,
   scrollToElementById,
@@ -41,6 +44,7 @@ export function DashboardTopbar() {
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
 
   const { theme, toggleTheme } = useTheme();
+  const { user } = useAuth();
   const {
     entries: auditEntries,
     isLoading: isAuditLoading,
@@ -49,7 +53,7 @@ export function DashboardTopbar() {
     lastSeen,
     markAllSeen,
     refresh: refreshAudit,
-  } = useAuditNotifications(8);
+  } = useAuditNotifications(8, { excludeModule: "security" }); // shown under the shield instead
 
   const openMobileSearch = () => {
     setIsMobileSearchOpen(true);
@@ -144,6 +148,9 @@ export function DashboardTopbar() {
                 <Moon className="size-5 transition-all duration-300 animate-in spin-in-90 zoom-in" />
               )}
             </Button>
+
+            {/* Only admins may read the audit log these come from. */}
+            {isAdminRole(user?.role) ? <SecurityNotifications /> : null}
 
             <DropdownMenu
               onOpenChange={(open) => {

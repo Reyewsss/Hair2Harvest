@@ -35,10 +35,11 @@ export async function recordAudit({
 /* GET /api/audit?search=&module=&from=&to=&page=&limit= */
 export async function listAudit(req, res) {
   try {
-    const { search, module, from, to, page = 1, limit = 50 } = req.query;
+    const { search, module, excludeModule, from, to, page = 1, limit = 50 } = req.query;
     const filter = {};
 
     if (module) filter.module = module;
+    else if (typeof excludeModule === "string" && excludeModule) filter.module = { $ne: excludeModule };
 
     if (from || to) {
       filter.createdAt = {};

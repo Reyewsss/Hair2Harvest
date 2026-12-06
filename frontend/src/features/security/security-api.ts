@@ -12,7 +12,8 @@ export interface SecuritySettings {
   otpMaxAttempts: number;
   otpResendSeconds: number;
   staffRequiresOtp: boolean;
-  sessionHours: number;
+  sessionHours: number; // counts minutes when sessionInMinutes is on
+  sessionInMinutes: boolean;
 }
 
 export type FieldInfo = { type: "int" | "bool"; min?: number; max?: number; default: number | boolean };

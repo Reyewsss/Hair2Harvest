@@ -38,6 +38,10 @@ const pickupSchema = new mongoose.Schema(
     // Optional: Log the weight
     sacks: { type: Number, min: 0, default: 0 },
     notes: { type: String },
+
+    // Which date/time a notice was already sent for, so rescheduling sends a new one.
+    reminderSentFor: { type: String },
+    overdueAlertedFor: { type: String },
   },
   { timestamps: true }
 );

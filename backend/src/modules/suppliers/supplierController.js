@@ -375,6 +375,9 @@ export async function updateSupplier(req, res) {
     res.status(200).json({ success: true, supplier });
   } catch (error) {
     console.error("Error updating supplier:", error);
+    if (error.name === "ValidationError") {
+      return res.status(400).json({ success: false, message: "Some shop details are missing or invalid. Please check the form." });
+    }
     res.status(500).json({ success: false, message: "We couldn't save the shop details. Please try again." });
   }
 }

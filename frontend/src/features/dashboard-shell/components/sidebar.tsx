@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, LogOut, User } from "lucide-react";
+import { ChevronDown, FileText, LogOut, User } from "lucide-react";
 import Logo from "../../../assets/hair2harvest-logo.svg";
 import LogoWhite from "../../../assets/hair2harvest-bnw-logo.svg";
 import { SidebarToggleIcon } from "./icons";
 import { DashboardLink, useDashboardNavigation } from "./navigation";
 import { useTheme } from "./theme-provider";
-import { Avatar, AvatarFallback } from "@/shared/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/shared/ui/avatar";
+import { useAvatar } from "@/features/profile/avatar";
 import { Button } from "@/shared/ui/button";
 import {
   DropdownMenu,
@@ -365,6 +366,7 @@ export function DashboardSidebar() {
   const { toggleSidebar } = useSidebar();
   const { theme } = useTheme();
   const { user, logout } = useAuth();
+  const photo = useAvatar(user?.id);
   const { navigate } = useDashboardNavigation();
   const me = {
     name: user?.name ?? "",
@@ -453,6 +455,7 @@ export function DashboardSidebar() {
                 aria-label="Account menu"
               >
                 <Avatar className="size-10 after:border-[0.15625rem]">
+                  {photo ? <AvatarImage src={photo} alt="" className="object-cover" /> : null}
                   <AvatarFallback>{me.initials}</AvatarFallback>
                 </Avatar>
                 <div className="min-w-0 flex-1 text-left group-data-[collapsible=icon]:hidden">
@@ -480,6 +483,10 @@ export function DashboardSidebar() {
                 <DropdownMenuItem onClick={() => navigate("/profile")}>
                   <User />
                   Profile Settings
+                </DropdownMenuItem>
+                <DropdownMenuItem render={<a href="/privacy" target="_blank" rel="noreferrer" />}>
+                  <FileText />
+                  Privacy Notice
                 </DropdownMenuItem>
                 {/* <DropdownMenuItem>
                   <Settings />

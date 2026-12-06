@@ -13,7 +13,7 @@ export function InventoryViewPage({ tab }: { tab: string | undefined }) {
   if (!isInventoryTab(tab)) return <InventoryContent />;
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-10 px-4 pt-8 pb-10 md:px-6">
+    <div className="flex w-full flex-1 flex-col gap-4 p-4">
       <div className="space-y-3">
         <InventoryLink
           href={INVENTORY_HREF}
