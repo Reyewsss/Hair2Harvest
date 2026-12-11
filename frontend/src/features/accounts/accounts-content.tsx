@@ -765,6 +765,8 @@ export function AccountManagementContent() {
   const actions = (a: Account, wrap = false) =>
     a.id === me?.id ? (
       <span className="text-xs text-muted-foreground">-</span>
+    ) : a.role === "superadmin" && me?.role !== "superadmin" ? (
+      <span className="text-xs text-muted-foreground">Restricted</span>
     ) : (
       <div
         className={cn(
