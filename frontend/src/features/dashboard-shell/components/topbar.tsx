@@ -15,6 +15,7 @@ import {
 import { SidebarTrigger } from "@/shared/ui/sidebar";
 import { useTheme } from "./theme-provider";
 import { SecurityNotifications } from "./security-notifications";
+import { AccountNotifications } from "./account-notifications";
 import { useAuth } from "@/features/auth/context/auth-context";
 import { isAdminRole } from "@/features/auth/permissions";
 import {
@@ -27,12 +28,8 @@ import { ListSkeleton } from "@/shared/ui/page-skeleton";
 const AUDIT_TRAIL_ID = "audit-trail";
 
 function scrollToAuditTrail() {
-  // Wait for the menu to close and hand focus back to the bell,
-  // otherwise that focus jump can cancel the scroll.
   window.setTimeout(() => {
-    // Already on the dashboard: just scroll, don't touch the URL.
     if (!scrollToElementById(AUDIT_TRAIL_ID)) {
-      // Not on the dashboard page — go there; AuditSection scrolls on arrival.
       window.location.href = `/#${AUDIT_TRAIL_ID}`;
     }
   }, 150);
@@ -53,7 +50,10 @@ export function DashboardTopbar() {
     lastSeen,
     markAllSeen,
     refresh: refreshAudit,
-  } = useAuditNotifications(8, { excludeModule: "security", enabled: isAdminRole(user?.role) }); // security changes show under the shield instead
+  } = useAuditNotifications(8, {
+    excludeModule: "security",
+    enabled: isAdminRole(user?.role),
+  });
 
   const openMobileSearch = () => {
     setIsMobileSearchOpen(true);
@@ -118,7 +118,10 @@ export function DashboardTopbar() {
         <>
           <div className="flex flex-1 items-center gap-2 md:max-w-105">
             <SidebarTrigger className="size-10 md:hidden [&_svg]:size-5!" />
-            <GlobalSearch inputRef={searchInputRef} className="hidden flex-1 md:block" />
+            <GlobalSearch
+              inputRef={searchInputRef}
+              className="hidden flex-1 md:block"
+            />
           </div>
 
           <div className="flex shrink-0 items-center gap-2 md:gap-4">
@@ -151,17 +154,11 @@ export function DashboardTopbar() {
 
             {/* Only admins may read the audit log these come from. */}
             {isAdminRole(user?.role) ? <SecurityNotifications /> : null}
-
-            {/* The bell lists the activity log, which only admins may read. */}
             {isAdminRole(user?.role) ? (
               <DropdownMenu
                 onOpenChange={(open) => {
-                  if (open) {
-                    refreshAudit();
-                  } else if (unreadCount > 0) {
-                    // Mark as seen on close so the "new" highlight stays visible while open.
-                    markAllSeen();
-                  }
+                  if (open) refreshAudit();
+                  else if (unreadCount > 0) markAllSeen();
                 }}
               >
                 <DropdownMenuTrigger
@@ -198,7 +195,6 @@ export function DashboardTopbar() {
                       ) : null}
                     </DropdownMenuLabel>
                     <DropdownMenuSeparator />
-
                     {isAuditLoading && auditEntries.length === 0 ? (
                       <ListSkeleton rows={3} className="px-2 py-3" />
                     ) : auditError && auditEntries.length === 0 ? (
@@ -220,9 +216,7 @@ export function DashboardTopbar() {
                               className="min-w-0 items-start gap-2 py-2"
                             >
                               <span
-                                className={`mt-1.5 size-2 shrink-0 rounded-full ${
-                                  isNew ? "bg-destructive" : "bg-transparent"
-                                }`}
+                                className={`mt-1.5 size-2 shrink-0 rounded-full ${isNew ? "bg-destructive" : "bg-transparent"}`}
                                 aria-hidden
                               />
                               <div className="min-w-0">
@@ -256,6 +250,7 @@ export function DashboardTopbar() {
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : null}
+            {isAdminRole(user?.role) ? <AccountNotifications /> : null}
           </div>
         </>
       )}

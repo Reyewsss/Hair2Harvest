@@ -29,6 +29,7 @@ export interface NewAccount {
 
 export interface SuperAdminDeactivationRequest {
   targetId: string;
+  targetName: string | null;
   requestedById: string;
   confirmationIds: string[];
   requiredConfirmations: number;

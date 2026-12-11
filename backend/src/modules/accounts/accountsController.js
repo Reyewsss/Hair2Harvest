@@ -56,6 +56,7 @@ const deniesSuper = (req, ...roles) => roles.includes("superadmin") && req.user.
 const idString = (id) => String(id?._id ?? id);
 const serializeDeactivationRequest = (request) => ({
   targetId: idString(request.targetId),
+  targetName: request.targetId?.name ?? null,
   requestedById: idString(request.requestedBy),
   confirmationIds: (request.confirmations ?? []).map(idString),
   requiredConfirmations: securitySettings().superAdminDeactivationApprovals,
@@ -79,7 +80,9 @@ export const listAccounts = async (_req, res) => {
 };
 
 export const listSuperAdminDeactivationRequests = async (_req, res) => {
-  const requests = await SuperAdminDeactivationRequest.find().lean();
+  const requests = await SuperAdminDeactivationRequest.find()
+    .populate("targetId", "name")
+    .lean();
   res.json({ requests: requests.map(serializeDeactivationRequest) });
 };
 
