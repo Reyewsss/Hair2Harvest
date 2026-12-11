@@ -14,6 +14,9 @@ export interface SecuritySettings {
   staffRequiresOtp: boolean;
   sessionHours: number; // counts minutes when sessionInMinutes is on
   sessionInMinutes: boolean;
+  superAdminDeactivationApprovals: number;
+  minimumSuperAdminCount: number;
+  maximumSuperAdminCount: number;
 }
 
 export type FieldInfo = { type: "int" | "bool"; min?: number; max?: number; default: number | boolean };

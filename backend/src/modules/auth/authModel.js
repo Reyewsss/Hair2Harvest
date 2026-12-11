@@ -5,7 +5,7 @@ import { ROLES } from "./utils/permissions.js";
 const otpSchema = new mongoose.Schema(
   {
     hash: String,
-    purpose: { type: String, enum: ["login", "reset"] },
+    purpose: { type: String, enum: ["login", "reset", "delete-account"] },
     expiresAt: Date,
     attempts: { type: Number, default: 0 },
     sentAt: Date,
@@ -48,6 +48,7 @@ const userSchema = new mongoose.Schema(
     // Sessions ended by signing out, kept until their token would have expired anyway.
     revokedSessions: { type: [{ _id: false, id: String, expiresAt: Date }], select: false },
     otp: { type: otpSchema, select: false },
+    deletionOtp: { type: otpSchema, select: false },
     lastLoginAt: Date,
     // Login lockout: failed password attempts since the last success/lockout.
     failedAttempts: { type: Number, default: 0 },

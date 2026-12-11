@@ -23,7 +23,7 @@ import {
 } from "./pickupModule/pickupController.js";
 import { verifyToken } from "../auth/middleware/verifyToken.js";
 import { handleConsentUpload } from "./uploadConfig.js";
-import { requirePermission } from "../auth/middleware/authorize.js";
+import { requirePermission, requireRole } from "../auth/middleware/authorize.js";
 
 const router = express.Router();
 router.use(verifyToken);
@@ -50,7 +50,7 @@ router.patch("/:id", edit, updateSupplier);
 router.patch("/:id/review", requirePermission("suppliers:approve"), reviewSupplier);
 router.patch("/:id/archive", edit, archiveSupplier);
 router.patch("/:id/restore", edit, restoreSupplier);
-router.delete("/:id", edit, deleteSupplier);
+router.delete("/:id", requireRole("superadmin"), deleteSupplier);
 router.post("/:id/send-reminder", edit, sendReminder);
 
 export default router;

@@ -36,6 +36,7 @@ import {
   windowLabel,
 } from "../data/suppliers-data";
 import { useCan } from "@/features/auth/access";
+import { useAuth } from "@/features/auth/context/auth-context";
 import { useSuppliers } from "../store/suppliers-store";
 import { Drawer } from "../components/drawer";
 import { SupplierForm } from "../components/supplier-form";
@@ -85,8 +86,10 @@ export function SuppliersContent() {
     reviewSupplier,
     loading,
   } = useSuppliers();
+  const { user } = useAuth();
   const canEdit = useCan("suppliers:edit");
   const canApprove = useCan("suppliers:approve");
+  const canDelete = user?.role === "superadmin";
   const [search, setSearch] = useState("");
   const [frequency, setFrequency] = useState<FrequencyFilter>("all");
   const [view, setView] = useState<View>("list");
@@ -576,14 +579,16 @@ export function SuppliersContent() {
                                 void handleRestore(s.id, s.shopName);
                               }}
                             />
-                            <ActionButton
-                              icon={Trash2}
-                              label="Delete"
-                              tone="danger"
-                              loading={pending[s.id] === "delete"}
-                              disabled={Boolean(pending[s.id])}
-                              onClick={() => handleDelete(s.id, s.shopName)}
-                            />
+                            {canDelete && (
+                              <ActionButton
+                                icon={Trash2}
+                                label="Delete"
+                                tone="danger"
+                                loading={pending[s.id] === "delete"}
+                                disabled={Boolean(pending[s.id])}
+                                onClick={() => handleDelete(s.id, s.shopName)}
+                              />
+                            )}
                           </div>
                         )}
                       </TableCell>

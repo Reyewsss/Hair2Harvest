@@ -33,7 +33,19 @@ const { requirePermission } = await import("../src/modules/auth/middleware/autho
 const { generateTokenAndSetCookie, signResetToken } = await import("../src/modules/auth/utils/generateTokenAndSetCookie.js");
 const { issueOtp, checkOtp } = await import("../src/modules/auth/utils/otp.js");
 const { validatePassword } = await import("../src/modules/auth/utils/passwordPolicy.js");
-const { updateAccount, deleteAccount } = await import("../src/modules/accounts/accountsController.js");
+const {
+  confirmSuperAdminDeactivation,
+  deleteAccount,
+  requestSuperAdminDeactivation,
+  sendAccountDeletionOtp,
+  updateAccount,
+} = await import("../src/modules/accounts/accountsController.js");
+const { SuperAdminDeactivationRequest } = await import("../src/modules/accounts/superAdminDeactivationModel.js");
+const {
+  current: currentSecuritySettings,
+  DEFAULTS: SECURITY_DEFAULTS,
+  validate: validateSecuritySettings,
+} = await import("../src/modules/security/securitySettings.js");
 const { authRateLimit } = await import("../src/middleware/rateLimiter.js");
 const { contentMatches, isImageDataUrl } = await import("../src/utils/fileCheck.js");
 const { escapeHtml } = await import("../src/utils/emailLayout.js");
@@ -177,6 +189,59 @@ test("a sign-in code works once", async () => {
   assert.equal(await checkOtp(user, code, "login"), false);
 });
 
+test("account deletion uses a separate one-time OTP and blocks deletion without it", async () => {
+  const target = fakeUser({ role: "staff" });
+  let deleted = false;
+  target.deleteOne = async () => { deleted = true; };
+  User.findById = () => query(target);
+  User.countDocuments = async () => 1;
+
+  const sendRes = fakeRes();
+  const originalLog = console.log;
+  let sentCode = "";
+  console.log = (message) => {
+    sentCode = String(message).match(/delete-account code for .*: (\d{6})/)?.[1] ?? "";
+  };
+  try {
+    await sendAccountDeletionOtp(fakeReq({
+      user: { id: "507f1f77bcf86cd799439012", role: "superadmin" },
+      params: { id: target.id },
+    }), sendRes);
+  } finally {
+    console.log = originalLog;
+  }
+
+  assert.equal(sendRes.statusCode, 200);
+  assert.match(sentCode, /^\d{6}$/);
+  assert.equal(target.otp, undefined);
+
+  const missingCodeRes = fakeRes();
+  await deleteAccount(fakeReq({
+    user: { id: "507f1f77bcf86cd799439012", role: "superadmin" },
+    params: { id: target.id },
+  }), missingCodeRes);
+  assert.equal(missingCodeRes.statusCode, 400);
+  assert.equal(deleted, false);
+
+  const wrongCodeRes = fakeRes();
+  await deleteAccount(fakeReq({
+    user: { id: "507f1f77bcf86cd799439012", role: "superadmin" },
+    params: { id: target.id },
+    body: { otp: sentCode === "000000" ? "000001" : "000000" },
+  }), wrongCodeRes);
+  assert.equal(wrongCodeRes.statusCode, 400);
+  assert.equal(deleted, false);
+
+  const validCodeRes = fakeRes();
+  await deleteAccount(fakeReq({
+    user: { id: "507f1f77bcf86cd799439012", role: "superadmin" },
+    params: { id: target.id },
+    body: { otp: sentCode },
+  }), validCodeRes);
+  assert.equal(validCodeRes.statusCode, 200);
+  assert.equal(deleted, true);
+});
+
 test("an expired code, or too many wrong guesses, is refused", async () => {
   const expired = fakeUser();
   const oldCode = await issueOtp(expired, "login");
@@ -244,18 +309,210 @@ test("only administrators can manage accounts, and only a Super Admin changes se
   assert.deepEqual(["superadmin", "admin", "operator", "staff"].map((r) => allowed(r, "security:manage")), [true, false, false, false]);
 });
 
-test("an Admin cannot change or delete a Super Admin, and nobody deletes themselves", async () => {
+test("only Super Admins pass the permanent shop deletion route guard", async () => {
+  const suppliers = (await import("../src/modules/suppliers/supplierRoutes.js")).default;
+  const route = suppliers.stack.find(
+    (layer) => layer.route?.path === "/:id" && layer.route.methods.delete,
+  );
+  assert.ok(route);
+  const guard = route.route.stack[0].handle;
+  const allowed = (role) => {
+    let passed = false;
+    const res = fakeRes();
+    guard({ user: { role } }, res, () => { passed = true; });
+    return { passed, status: res.statusCode };
+  };
+  assert.deepEqual(allowed("admin"), { passed: false, status: 403 });
+  assert.deepEqual(allowed("superadmin"), { passed: true, status: 200 });
+});
+
+test("Super Admin deactivation confirmations are configurable and bounded", () => {
+  assert.equal(SECURITY_DEFAULTS.superAdminDeactivationApprovals, 1);
+  assert.deepEqual(validateSecuritySettings({ superAdminDeactivationApprovals: 3 }), { values: { superAdminDeactivationApprovals: 3 } });
+  assert.match(validateSecuritySettings({ superAdminDeactivationApprovals: 0 }).error, /whole number from 1 to 10/);
+});
+
+test("Super Admin count limits default safely and cannot be configured inconsistently", () => {
+  assert.equal(SECURITY_DEFAULTS.minimumSuperAdminCount, 3);
+  assert.equal(SECURITY_DEFAULTS.maximumSuperAdminCount, 5);
+  assert.deepEqual(validateSecuritySettings({ minimumSuperAdminCount: 2, maximumSuperAdminCount: 4 }), {
+    values: { minimumSuperAdminCount: 2, maximumSuperAdminCount: 4 },
+  });
+  assert.match(validateSecuritySettings({ minimumSuperAdminCount: 6, maximumSuperAdminCount: 5 }).error, /cannot exceed the maximum/);
+});
+
+test("Super Admin count limits block delete, downgrade and promotion at their thresholds", async () => {
+  const settings = currentSecuritySettings();
+  const previousMinimum = settings.minimumSuperAdminCount;
+  const previousMaximum = settings.maximumSuperAdminCount;
+  settings.minimumSuperAdminCount = 3;
+  settings.maximumSuperAdminCount = 5;
+  try {
+    const target = fakeUser({ role: "superadmin" });
+    User.findById = () => query(target);
+    User.countDocuments = async (filter) => filter.isActive ? 3 : 5;
+
+    const downgradeRes = fakeRes();
+    await updateAccount(fakeReq({
+      user: { id: "507f1f77bcf86cd799439012", role: "superadmin" },
+      params: { id: target.id },
+      body: { role: "admin" },
+    }), downgradeRes);
+    assert.equal(downgradeRes.statusCode, 409);
+    assert.equal(target.role, "superadmin");
+
+    const deleteRes = fakeRes();
+    await deleteAccount(fakeReq({
+      user: { id: "507f1f77bcf86cd799439012", role: "superadmin" },
+      params: { id: target.id },
+    }), deleteRes);
+    assert.equal(deleteRes.statusCode, 409);
+
+    const promotable = fakeUser({ role: "admin" });
+    User.findById = () => query(promotable);
+    const promoteRes = fakeRes();
+    await updateAccount(fakeReq({
+      user: { id: "507f1f77bcf86cd799439012", role: "superadmin" },
+      params: { id: promotable.id },
+      body: { role: "superadmin" },
+    }), promoteRes);
+    assert.equal(promoteRes.statusCode, 409);
+    assert.equal(promotable.role, "admin");
+  } finally {
+    settings.minimumSuperAdminCount = previousMinimum;
+    settings.maximumSuperAdminCount = previousMaximum;
+  }
+});
+
+test("Super Admin deactivation requires a distinct active Super Admin confirmation", async () => {
+  const target = fakeUser({ role: "superadmin" });
+  const requesterId = "507f1f77bcf86cd799439012";
+  const confirmerId = "507f1f77bcf86cd799439013";
+  const secondConfirmerId = "507f1f77bcf86cd799439014";
+  const settings = currentSecuritySettings();
+  const previousRequired = settings.superAdminDeactivationApprovals;
+  settings.superAdminDeactivationApprovals = 2;
+  let pendingRequest = null;
+  let availableConfirmers = 2;
+  User.findById = () => query(target);
+  User.countDocuments = async (filter) => {
+    if (filter._id?.$nin) return availableConfirmers;
+    if (filter._id?.$in) return pendingRequest?.confirmations.length ?? 0;
+    if (filter.isActive) return 5;
+    return pendingRequest?.confirmations.length ?? 0;
+  };
+  User.findOneAndUpdate = async () => {
+    target.isActive = false;
+    target.tokenVersion += 1;
+    target.toSafeJSON = () => ({ id: target.id, role: target.role, isActive: target.isActive });
+    return target;
+  };
+  SuperAdminDeactivationRequest.findOne = () => query(pendingRequest);
+  SuperAdminDeactivationRequest.create = async (request) => {
+    pendingRequest = { ...request, confirmations: [] };
+    return pendingRequest;
+  };
+  SuperAdminDeactivationRequest.findOneAndUpdate = async (_filter, update) => {
+    pendingRequest.confirmations.push(update.$addToSet.confirmations);
+    return pendingRequest;
+  };
+  SuperAdminDeactivationRequest.deleteOne = async () => {
+    pendingRequest = null;
+  };
+
+  try {
+    const requestRes = fakeRes();
+    await requestSuperAdminDeactivation(fakeReq({
+      user: { id: requesterId, _id: requesterId, role: "superadmin" },
+      params: { id: target.id },
+    }), requestRes);
+    assert.equal(requestRes.statusCode, 201);
+    assert.equal(target.isActive, true);
+
+    const selfConfirmRes = fakeRes();
+    await confirmSuperAdminDeactivation(fakeReq({
+      user: { id: requesterId, _id: requesterId, role: "superadmin" },
+      params: { id: target.id },
+    }), selfConfirmRes);
+    assert.equal(selfConfirmRes.statusCode, 403);
+
+    const firstConfirmRes = fakeRes();
+    await confirmSuperAdminDeactivation(fakeReq({
+      user: { id: confirmerId, _id: confirmerId, role: "superadmin" },
+      params: { id: target.id },
+    }), firstConfirmRes);
+    assert.equal(firstConfirmRes.statusCode, 200);
+    assert.equal(firstConfirmRes.body.deactivated, false);
+    assert.equal(target.isActive, true);
+
+    const secondConfirmRes = fakeRes();
+    await confirmSuperAdminDeactivation(fakeReq({
+      user: { id: secondConfirmerId, _id: secondConfirmerId, role: "superadmin" },
+      params: { id: target.id },
+    }), secondConfirmRes);
+    assert.equal(secondConfirmRes.statusCode, 200);
+    assert.equal(secondConfirmRes.body.deactivated, true);
+    assert.equal(target.isActive, false);
+
+    const directRes = fakeRes();
+    target.isActive = true;
+    await updateAccount(fakeReq({
+      user: { id: confirmerId, _id: confirmerId, role: "superadmin" },
+      params: { id: target.id },
+      body: { isActive: false },
+    }), directRes);
+    assert.equal(directRes.statusCode, 409);
+
+    const promoted = fakeUser({ role: "admin" });
+    User.findById = () => query(promoted);
+    const combinedRes = fakeRes();
+    await updateAccount(fakeReq({
+      user: { id: confirmerId, _id: confirmerId, role: "superadmin" },
+      params: { id: promoted.id },
+      body: { role: "superadmin", isActive: false },
+    }), combinedRes);
+    assert.equal(combinedRes.statusCode, 409);
+    assert.equal(promoted.role, "admin");
+    assert.equal(promoted.isActive, true);
+  } finally {
+    settings.superAdminDeactivationApprovals = previousRequired;
+  }
+});
+
+test("an Admin can manage a Super Admin but cannot change their role", async () => {
   const target = fakeUser({ role: "superadmin" });
   User.findById = () => query(target);
+  User.countDocuments = async (filter) => filter._id?.$ne ? 2 : filter.isActive ? 4 : 2;
   const admin = { id: "other", role: "admin" };
-  for (const handler of [updateAccount, deleteAccount]) {
-    const res = fakeRes();
-    await handler(fakeReq({ user: admin, params: { id: target.id }, body: { isActive: false } }), res);
-    assert.equal(res.statusCode, 403);
-  }
-  const res = fakeRes();
-  await deleteAccount(fakeReq({ user: { id: target.id, role: "superadmin" }, params: { id: target.id } }), res);
-  assert.equal(res.statusCode, 400);
+  const roleRes = fakeRes();
+  await updateAccount(fakeReq({ user: admin, params: { id: target.id }, body: { role: "staff" } }), roleRes);
+  assert.equal(roleRes.statusCode, 403);
+  assert.equal(target.role, "superadmin");
+
+  const updateRes = fakeRes();
+  await updateAccount(fakeReq({ user: admin, params: { id: target.id }, body: { isActive: false } }), updateRes);
+  assert.equal(updateRes.statusCode, 409);
+  assert.equal(target.isActive, true);
+
+  const detailsRes = fakeRes();
+  await updateAccount(fakeReq({ user: admin, params: { id: target.id }, body: { name: "Updated Person" } }), detailsRes);
+  assert.equal(detailsRes.statusCode, 200);
+  assert.equal(target.isActive, true);
+  assert.equal(target.firstName, "Updated");
+
+  target.deleteOne = async () => {};
+  const deletionCode = await issueOtp(target, "delete-account", "deletionOtp");
+  const deleteRes = fakeRes();
+  await deleteAccount(fakeReq({
+    user: admin,
+    params: { id: target.id },
+    body: { otp: deletionCode },
+  }), deleteRes);
+  assert.equal(deleteRes.statusCode, 200);
+
+  const selfRes = fakeRes();
+  await deleteAccount(fakeReq({ user: { id: target.id, role: "superadmin" }, params: { id: target.id } }), selfRes);
+  assert.equal(selfRes.statusCode, 400);
 });
 
 test("private data cannot be requested without signing in", async () => {
@@ -333,16 +590,15 @@ test("until the password is replaced, only the change-password calls work", asyn
   assert.equal(await attempt({ ...user, mustChangePassword: false }, "/api/accounts"), 200);
 });
 
-/* ── Super Admins are visible to Admins but can't be changed by them ── */
-test("an Admin can't change a Super Admin's role, details, password or status", async () => {
+/* ── Super Admin role is fixed, other account actions remain available ── */
+test("an Admin can't change a Super Admin's role but can update other fields", async () => {
   const target = fakeUser({ role: "superadmin" });
   User.findById = () => query(target);
   const admin = { id: "other", role: "admin" };
-  for (const body of [{ role: "staff" }, { isActive: false }, { password: "Str0ng!Password" }, { firstName: "X" }]) {
-    const res = fakeRes();
-    await updateAccount(fakeReq({ user: admin, params: { id: target.id }, body }), res);
-    assert.equal(res.statusCode, 403, JSON.stringify(body));
-  }
+  const res = fakeRes();
+  await updateAccount(fakeReq({ user: admin, params: { id: target.id }, body: { role: "staff", firstName: "X" } }), res);
+  assert.equal(res.statusCode, 403);
+  assert.equal(target.firstName, undefined);
   assert.equal(target.role, "superadmin");
 });
 

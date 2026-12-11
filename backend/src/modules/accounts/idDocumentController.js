@@ -40,11 +40,6 @@ const findUser = async (req, res) => {
     res.status(404).json({ message: "Account not found." });
     return null;
   }
-  // A Super Admin's ID file is only for Super Admins: Admins can't view, replace or remove it.
-  if (user.role === "superadmin" && req.user.role !== "superadmin") {
-    res.status(403).json({ message: "Only a Super Admin can manage Super Admin accounts." });
-    return null;
-  }
   return user;
 };
 

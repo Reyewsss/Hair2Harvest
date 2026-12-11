@@ -12,13 +12,17 @@ import {
   Loader2,
   Plus,
   Search,
+  ShieldCheck,
   Trash2,
   UserCheck,
   UserX,
 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { ActionButton } from "@/shared/ui/action-button";
-import { DocumentPreview, DocumentViewButton } from "@/shared/ui/document-viewer";
+import {
+  DocumentPreview,
+  DocumentViewButton,
+} from "@/shared/ui/document-viewer";
 import {
   InputGroup,
   InputGroupAddon,
@@ -40,7 +44,11 @@ import { notifyAccountsChanged } from "@/features/dashboard-shell/components/sid
 import { useAuth } from "@/features/auth/context/auth-context";
 import { ROLE_LABELS, type Role } from "@/features/auth/permissions";
 import { Drawer } from "@/features/suppliers/components/drawer"; // shared side drawer
-import { accountsApi, type Account } from "./accounts-api";
+import {
+  accountsApi,
+  type Account,
+  type SuperAdminDeactivationRequest,
+} from "./accounts-api";
 import { AccountForm } from "./components/account-form";
 import { IdUpload } from "./components/id-upload";
 import {
@@ -55,23 +63,47 @@ import { ListSkeleton, TableRowsSkeleton } from "@/shared/ui/page-skeleton";
 /** Delete stays disabled until the account's email is typed, so the wrong row can't be removed. */
 function DeleteAccountDialog({
   account,
+  onRequestOtp,
   onConfirm,
 }: {
   account: Account;
-  onConfirm: () => void | Promise<unknown>;
+  onRequestOtp: () => Promise<unknown>;
+  onConfirm: (otp: string) => Promise<unknown>;
 }) {
   const [typed, setTyped] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const matches = typed.trim().toLowerCase() === account.email.toLowerCase();
+
+  const requestOtp = async () => {
+    if (!matches || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await onRequestOtp();
+      setOtp("");
+      setOtpSent(true);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!matches || busy) return;
+    if (!matches || !otpSent || !/^\d{6}$/.test(otp) || busy) return;
     setBusy(true);
+    setError("");
     try {
-      await onConfirm();
-    } finally {
+      await onConfirm(otp);
       closeModal();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -79,9 +111,15 @@ function DeleteAccountDialog({
     <form className="space-y-4" onSubmit={submit}>
       <p className="text-sm text-muted-foreground">
         <strong className="text-foreground">{account.name}</strong> will lose
-        access{account.hasIdDocument ? " and the uploaded ID will be deleted" : ""}.
+        access
+        {account.hasIdDocument ? " and the uploaded ID will be deleted" : ""}.
         This can't be undone.
       </p>
+      {otpSent ? (
+        <p className="text-sm text-muted-foreground">
+          Enter the 6-digit code sent to {account.email} to continue.
+        </p>
+      ) : null}
       <label className="flex flex-col gap-1.5 text-sm font-medium">
         <span>
           Type <span className="break-all select-all">{account.email}</span> to
@@ -98,14 +136,66 @@ function DeleteAccountDialog({
           className="h-10 rounded-lg border-none bg-secondary px-3 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-destructive/40"
         />
       </label>
+      {otpSent ? (
+        <label className="flex flex-col gap-1.5 text-sm font-medium">
+          Verification code
+          <input
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={otp}
+            onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+            disabled={busy}
+            className="h-10 rounded-lg border-none bg-secondary px-3 text-sm font-normal tracking-[0.3em] outline-none focus-visible:ring-2 focus-visible:ring-destructive/40"
+          />
+        </label>
+      ) : null}
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" disabled={busy} onClick={() => closeModal()}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={() => closeModal()}
+        >
           Cancel
         </Button>
-        <Button type="submit" variant="destructive" disabled={!matches || busy} className="gap-2">
-          {busy ? <Loader2 className="size-4 animate-spin" /> : null}
-          Delete account
-        </Button>
+        {otpSent ? (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={requestOtp}
+            >
+              Resend code
+            </Button>
+            <Button
+              type="submit"
+              variant="destructive"
+              disabled={!matches || !/^\d{6}$/.test(otp) || busy}
+              className="gap-2"
+            >
+              {busy ? <Loader2 className="size-4 animate-spin" /> : null}
+              Delete account
+            </Button>
+          </>
+        ) : (
+          <Button
+            type="button"
+            disabled={!matches || busy}
+            className="gap-2"
+            onClick={() => void requestOtp()}
+          >
+            {busy ? <Loader2 className="size-4 animate-spin" /> : null}
+            Send verification code
+          </Button>
+        )}
       </div>
     </form>
   );
@@ -115,6 +205,64 @@ type RoleFilter = "all" | Role;
 type Status = "active" | "pending" | "deactivated";
 
 const PAGE_SIZE = 8;
+
+function SuperAdminDeactivationDialog({
+  accountName,
+  onRequest,
+}: {
+  accountName: string;
+  onRequest: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await onRequest();
+      closeModal();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">
+        {accountName} will stay active for now. This sends a deactivation
+        request to another active Super Admin, who must confirm before access is
+        disabled.
+      </p>
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={() => closeModal()}
+        >
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          variant="destructive"
+          className="gap-2"
+          disabled={busy}
+          onClick={() => void submit()}
+        >
+          {busy ? <Loader2 className="size-4 animate-spin" /> : null}
+          Send request
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 /** Dialog for the optional contact details and ID: mobile (pickup SMS) and ID file. */
 function DetailsEditor({
@@ -248,7 +396,9 @@ function DetailsEditor({
                     disabled={busy}
                     onClick={removeId}
                   >
-                    {removing ? <Loader2 className="size-4 animate-spin" /> : null}
+                    {removing ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : null}
                     Delete ID
                   </Button>
                 </div>
@@ -330,6 +480,9 @@ const initials = (name: string) =>
 export function AccountManagementContent() {
   const { user: me } = useAuth();
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [deactivationRequests, setDeactivationRequests] = useState<
+    Record<string, SuperAdminDeactivationRequest>
+  >({});
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
@@ -338,7 +491,16 @@ export function AccountManagementContent() {
 
   const load = useCallback(async () => {
     try {
-      setAccounts(await accountsApi.list());
+      const [nextAccounts, requests] = await Promise.all([
+        accountsApi.list(),
+        accountsApi.listDeactivationRequests(),
+      ]);
+      setAccounts(nextAccounts);
+      setDeactivationRequests(
+        Object.fromEntries(
+          requests.map((request) => [request.targetId, request]),
+        ),
+      );
     } catch (err) {
       showResult({
         type: "error",
@@ -354,7 +516,9 @@ export function AccountManagementContent() {
   }, [load]);
 
   const replace = (updated: Account) =>
-    setAccounts((list) => list.map((a) => (a.id === updated.id ? { ...a, ...updated } : a)));
+    setAccounts((list) =>
+      list.map((a) => (a.id === updated.id ? { ...a, ...updated } : a)),
+    );
 
   type Outcome = {
     type: "updated" | "deleted";
@@ -419,6 +583,63 @@ export function AccountManagementContent() {
       ),
     );
 
+  const requestDeactivation = (a: Account) =>
+    openModal({
+      title: `Deactivate ${a.name}?`,
+      size: "sm",
+      content: (
+        <SuperAdminDeactivationDialog
+          accountName={a.name}
+          onRequest={() =>
+            track(a.id, "deactivation", async () => {
+              const request = await accountsApi.requestSuperAdminDeactivation(
+                a.id,
+              );
+              setDeactivationRequests((current) => ({
+                ...current,
+                [a.id]: request,
+              }));
+            })
+          }
+        />
+      ),
+    });
+
+  const confirmDeactivation = (a: Account) =>
+    track(a.id, "deactivation", async () => {
+      try {
+        const result = await accountsApi.confirmSuperAdminDeactivation(a.id);
+        if (result.deactivated && result.account) {
+          replace(result.account);
+          setDeactivationRequests((current) => {
+            const { [a.id]: _done, ...rest } = current;
+            return rest;
+          });
+          showResult({
+            type: "updated",
+            title: "Account deactivated",
+            message: `${a.name} was deactivated after the required Super Admin confirmations.`,
+          });
+        } else if (result.request) {
+          setDeactivationRequests((current) => ({
+            ...current,
+            [a.id]: result.request!,
+          }));
+          showResult({
+            type: "updated",
+            title: "Confirmation recorded",
+            message: `Your confirmation for ${a.name} was recorded.`,
+          });
+        }
+      } catch (err) {
+        showResult({
+          type: "error",
+          title: "Couldn't confirm deactivation",
+          message: errorMessage(err),
+        });
+      }
+    });
+
   const remove = (a: Account) => {
     openModal({
       title: `Delete ${a.name}?`,
@@ -428,21 +649,18 @@ export function AccountManagementContent() {
           // Keyed so text typed for one account never carries over to another.
           key={a.id}
           account={a}
-          onConfirm={() =>
-            track(a.id, "delete", () =>
-              run(
-                async () => {
-                  await accountsApi.remove(a.id);
-                  setAccounts((list) => list.filter((x) => x.id !== a.id));
-                  notifyAccountsChanged();
-                },
-                {
-                  type: "deleted",
-                  title: "Account deleted",
-                  message: `${a.name} (${a.email}) was permanently removed.`,
-                },
-              ),
-            )
+          onRequestOtp={() => accountsApi.requestDeleteOtp(a.id)}
+          onConfirm={(otp) =>
+            track(a.id, "delete", async () => {
+              await accountsApi.remove(a.id, otp);
+              setAccounts((list) => list.filter((x) => x.id !== a.id));
+              notifyAccountsChanged();
+              showResult({
+                type: "deleted",
+                title: "Account deleted",
+                message: `${a.name} (${a.email}) was permanently removed.`,
+              });
+            })
           }
         />
       ),
@@ -479,25 +697,37 @@ export function AccountManagementContent() {
   const identity = (a: Account) => (
     <div className="flex items-center gap-3">
       <span className="overflow-hidden flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold">
-        {a.avatar ? <img src={a.avatar} alt="" className="size-full object-cover" /> : initials(a.name)}
+        {a.avatar ? (
+          <img src={a.avatar} alt="" className="size-full object-cover" />
+        ) : (
+          initials(a.name)
+        )}
       </span>
       <div className="min-w-0 space-y-1">
         <p className="truncate font-medium">
           {a.name}
-          {a.id === me?.id ? <span className="ml-2 text-xs font-normal text-muted-foreground">(you)</span> : null}
+          {a.id === me?.id ? (
+            <span className="ml-2 text-xs font-normal text-muted-foreground">
+              (you)
+            </span>
+          ) : null}
         </p>
         <p className="truncate text-xs text-muted-foreground">{a.email}</p>
-        {a.phone ? <p className="truncate text-xs text-muted-foreground">{a.phone}</p> : null}
+        {a.phone ? (
+          <p className="truncate text-xs text-muted-foreground">{a.phone}</p>
+        ) : null}
       </div>
     </div>
   );
 
-  // Admins can see Super Admin accounts but not change them (the server refuses it too).
-  const locked = (a: Account) => a.role === "superadmin" && me?.role !== "superadmin";
-
   const roleControl = (a: Account) =>
-    a.id === me?.id || locked(a) ? (
-      <span className={cn("inline-flex rounded-xl px-2 py-0.5 text-xs font-medium", roleTone[a.role])}>
+    a.id === me?.id || a.role === "superadmin" ? (
+      <span
+        className={cn(
+          "inline-flex rounded-xl px-2 py-0.5 text-xs font-medium",
+          roleTone[a.role],
+        )}
+      >
         {ROLE_LABELS[a.role]}
       </span>
     ) : (
@@ -521,7 +751,12 @@ export function AccountManagementContent() {
   const statusBadge = (a: Account) => {
     const status = statusOf(a);
     return (
-      <span className={cn("inline-flex rounded-xl px-2 py-0.5 text-xs font-medium capitalize", statusTone[status])}>
+      <span
+        className={cn(
+          "inline-flex rounded-xl px-2 py-0.5 text-xs font-medium capitalize",
+          statusTone[status],
+        )}
+      >
         {status}
       </span>
     );
@@ -530,18 +765,65 @@ export function AccountManagementContent() {
   const actions = (a: Account, wrap = false) =>
     a.id === me?.id ? (
       <span className="text-xs text-muted-foreground">-</span>
-    ) : locked(a) ? (
-      <span className="text-xs text-muted-foreground">Super Admin only</span>
     ) : (
-      <div className={cn("flex items-center gap-1", wrap ? "flex-wrap" : "flex-nowrap")}>
-        <ActionButton icon={IdCard} label="Details" tone="default" disabled={Boolean(pending[a.id])} onClick={() => editDetails(a)} />
+      <div
+        className={cn(
+          "flex items-center gap-1",
+          wrap ? "flex-wrap" : "flex-nowrap",
+        )}
+      >
         <ActionButton
-          icon={a.isActive ? UserX : UserCheck}
-          label={a.isActive ? "Deactivate" : "Activate"}
-          tone={a.isActive ? "muted" : "success"}
-          loading={pending[a.id] === "toggle"}
+          icon={IdCard}
+          label="Details"
+          tone="default"
           disabled={Boolean(pending[a.id])}
-          onClick={() => toggleActive(a)}
+          onClick={() => editDetails(a)}
+        />
+        <ActionButton
+          icon={
+            a.role === "superadmin" && a.isActive
+              ? ShieldCheck
+              : a.isActive
+                ? UserX
+                : UserCheck
+          }
+          label={(() => {
+            if (a.role !== "superadmin" || !a.isActive) {
+              return a.isActive ? "Deactivate" : "Activate";
+            }
+            const request = deactivationRequests[a.id];
+            if (!request) return "Deactivate";
+            const count = request.confirmationIds.length;
+            const progress = `${count}/${request.requiredConfirmations}`;
+            if (me?.role === "superadmin" && me.id !== request.requestedById) {
+              return request.confirmationIds.includes(me.id)
+                ? `Confirmed ${progress}`
+                : `Confirm ${progress}`;
+            }
+            return `Pending ${progress}`;
+          })()}
+          tone={a.isActive ? "muted" : "success"}
+          loading={
+            pending[a.id] ===
+            (a.role === "superadmin" && a.isActive ? "deactivation" : "toggle")
+          }
+          disabled={
+            Boolean(pending[a.id]) ||
+            (a.role === "superadmin" &&
+              a.isActive &&
+              Boolean(deactivationRequests[a.id]) &&
+              (me?.role !== "superadmin" ||
+                me.id === deactivationRequests[a.id].requestedById ||
+                deactivationRequests[a.id].confirmationIds.includes(me.id)))
+          }
+          onClick={() => {
+            if (a.role !== "superadmin" || !a.isActive) {
+              void toggleActive(a);
+              return;
+            }
+            if (deactivationRequests[a.id]) void confirmDeactivation(a);
+            else void requestDeactivation(a);
+          }}
         />
         <ActionButton
           icon={Trash2}
@@ -650,11 +932,17 @@ export function AccountManagementContent() {
               ) : (
                 pageRows.map((a) => (
                   <TableRow key={a.id}>
-                    <TableCell className="whitespace-normal">{identity(a)}</TableCell>
+                    <TableCell className="whitespace-normal">
+                      {identity(a)}
+                    </TableCell>
                     <TableCell>{roleControl(a)}</TableCell>
                     <TableCell>{statusBadge(a)}</TableCell>
-                    <TableCell className="text-muted-foreground">{dateText(a.lastLoginAt)}</TableCell>
-                    <TableCell className="text-muted-foreground">{dateText(a.createdAt)}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {dateText(a.lastLoginAt)}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {dateText(a.createdAt)}
+                    </TableCell>
                     <TableCell>{actions(a)}</TableCell>
                   </TableRow>
                 ))
@@ -668,7 +956,9 @@ export function AccountManagementContent() {
           {loading ? (
             <ListSkeleton rows={4} />
           ) : pageRows.length === 0 ? (
-            <li className="py-10 text-center text-muted-foreground">No accounts match your search.</li>
+            <li className="py-10 text-center text-muted-foreground">
+              No accounts match your search.
+            </li>
           ) : (
             pageRows.map((a) => (
               <li key={a.id} className="rounded-lg border p-3">
@@ -678,19 +968,33 @@ export function AccountManagementContent() {
                 </div>
                 <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
                   <div className="col-span-2 min-w-0">
-                    <dt className="text-[0.7rem] text-muted-foreground">Role</dt>
+                    <dt className="text-[0.7rem] text-muted-foreground">
+                      Role
+                    </dt>
                     <dd className="mt-0.5">{roleControl(a)}</dd>
                   </div>
                   <div className="min-w-0">
-                    <dt className="text-[0.7rem] text-muted-foreground">Last active</dt>
-                    <dd className="text-sm font-medium">{dateText(a.lastLoginAt)}</dd>
+                    <dt className="text-[0.7rem] text-muted-foreground">
+                      Last active
+                    </dt>
+                    <dd className="text-sm font-medium">
+                      {dateText(a.lastLoginAt)}
+                    </dd>
                   </div>
                   <div className="min-w-0">
-                    <dt className="text-[0.7rem] text-muted-foreground">Date added</dt>
-                    <dd className="text-sm font-medium">{dateText(a.createdAt)}</dd>
+                    <dt className="text-[0.7rem] text-muted-foreground">
+                      Date added
+                    </dt>
+                    <dd className="text-sm font-medium">
+                      {dateText(a.createdAt)}
+                    </dd>
                   </div>
                 </dl>
-                {a.id === me?.id ? null : <div className="mt-2 flex justify-end">{actions(a, true)}</div>}
+                {a.id === me?.id ? null : (
+                  <div className="mt-2 flex justify-end">
+                    {actions(a, true)}
+                  </div>
+                )}
               </li>
             ))
           )}

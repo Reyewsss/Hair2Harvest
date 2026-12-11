@@ -6,7 +6,11 @@ import { Button } from "@/shared/ui/button";
 import { confirm } from "@/shared/ui/modal";
 import { PageSkeleton } from "@/shared/ui/page-skeleton";
 import { errorMessage } from "@/lib/api";
-import { securityApi, type FieldInfo, type SecuritySettings } from "./security-api";
+import {
+  securityApi,
+  type FieldInfo,
+  type SecuritySettings,
+} from "./security-api";
 
 type Key = keyof SecuritySettings;
 type Fields = Record<Key, FieldInfo>;
@@ -19,38 +23,117 @@ type Row = { key: Key; label: string; hint: string; unit?: string };
 const sections: { title: string; description: string; rows: Row[] }[] = [
   {
     title: "Login protection",
-    description: "Slows down password and email guessing. The account owner is emailed when a lockout happens.",
+    description:
+      "Slows down password and email guessing. The account owner is emailed when a lockout happens.",
     rows: [
-      { key: "loginMaxAttempts", label: "Failed attempts allowed", hint: "Wrong passwords before the account locks.", unit: "attempts" },
-      { key: "loginLockoutSeconds", label: "Lockout duration", hint: "How long sign-in stays blocked.", unit: "seconds" },
-      { key: "forgotPasswordPerMinute", label: "Forgot password requests", hint: "Allowed per minute from one IP address. Slows down guessing which emails have accounts.", unit: "per minute" },
+      {
+        key: "loginMaxAttempts",
+        label: "Failed attempts allowed",
+        hint: "Wrong passwords before the account locks.",
+        unit: "attempts",
+      },
+      {
+        key: "loginLockoutSeconds",
+        label: "Lockout duration",
+        hint: "How long sign-in stays blocked.",
+        unit: "seconds",
+      },
+      {
+        key: "forgotPasswordPerMinute",
+        label: "Forgot password requests",
+        hint: "Allowed per minute from one IP address. Slows down guessing which emails have accounts.",
+        unit: "per minute",
+      },
     ],
   },
   {
     title: "Password policy",
-    description: "Applies to new passwords, resets and password changes. Existing passwords keep working.",
+    description:
+      "Applies to new passwords, resets and password changes. Existing passwords keep working.",
     rows: [
-      { key: "passwordMinLength", label: "Minimum length", hint: "Never lower than 8.", unit: "characters" },
-      { key: "passwordRequireMixedCase", label: "Require upper and lower case", hint: "" },
+      {
+        key: "passwordMinLength",
+        label: "Minimum length",
+        hint: "Never lower than 8.",
+        unit: "characters",
+      },
+      {
+        key: "passwordRequireMixedCase",
+        label: "Require upper and lower case",
+        hint: "",
+      },
       { key: "passwordRequireNumber", label: "Require a number", hint: "" },
-      { key: "passwordRequireSymbol", label: "Require a symbol", hint: "For example ! @ # $." },
+      {
+        key: "passwordRequireSymbol",
+        label: "Require a symbol",
+        hint: "For example ! @ # $.",
+      },
     ],
   },
   {
     title: "Verification codes (OTP)",
-    description: "Super Admin, Admin and Operator always sign in with an emailed code.",
+    description:
+      "Super Admin, Admin and Operator always sign in with an emailed code.",
     rows: [
-      { key: "otpTtlMinutes", label: "Code lifetime", hint: "How long an emailed code works.", unit: "minutes" },
-      { key: "otpMaxAttempts", label: "Wrong guesses per code", hint: "After this the code is dead.", unit: "guesses" },
-      { key: "otpResendSeconds", label: "Minimum gap between emails", hint: "Stops code spamming.", unit: "seconds" },
-      { key: "staffRequiresOtp", label: "Require a code for Staff too", hint: "Staff currently sign in with password only." },
+      {
+        key: "otpTtlMinutes",
+        label: "Code lifetime",
+        hint: "How long an emailed code works.",
+        unit: "minutes",
+      },
+      {
+        key: "otpMaxAttempts",
+        label: "Wrong guesses per code",
+        hint: "After this the code is dead.",
+        unit: "guesses",
+      },
+      {
+        key: "otpResendSeconds",
+        label: "Minimum gap between emails",
+        hint: "Stops code spamming.",
+        unit: "seconds",
+      },
+      {
+        key: "staffRequiresOtp",
+        label: "Require a code for Staff too",
+        hint: "Staff currently sign in with password only.",
+      },
     ],
   },
   {
     title: "Sessions",
     description: "Changes apply to people who sign in after you save.",
     rows: [
-      { key: "sessionHours", label: "Normal session length", hint: "Signed out after this, or when the browser closes. Minutes is for testing." },
+      {
+        key: "sessionHours",
+        label: "Normal session length",
+        hint: "Signed out after this, or when the browser closes. Minutes is for testing.",
+      },
+    ],
+  },
+  {
+    title: "Account protection",
+    description:
+      "Require independent approval before a Super Admin account is deactivated.",
+    rows: [
+      {
+        key: "superAdminDeactivationApprovals",
+        label: "Required Super Admin confirmations",
+        hint: "Confirmations must come from distinct active Super Admins other than the requester and target.",
+        unit: "confirmations",
+      },
+      {
+        key: "minimumSuperAdminCount",
+        label: "Minimum active Super Admins",
+        hint: "Deletion, role downgrade, and deactivation are blocked when the active count is at or below this value.",
+        unit: "accounts",
+      },
+      {
+        key: "maximumSuperAdminCount",
+        label: "Maximum Super Admin accounts",
+        hint: "Includes inactive Super Admin accounts and blocks new accounts or promotions at the limit.",
+        unit: "accounts",
+      },
     ],
   },
 ];
@@ -75,7 +158,10 @@ export function SecurityContent() {
   }, []);
 
   const changed = useMemo(
-    () => (saved && draft ? (Object.keys(draft) as Key[]).filter((k) => draft[k] !== saved[k]) : []),
+    () =>
+      saved && draft
+        ? (Object.keys(draft) as Key[]).filter((k) => draft[k] !== saved[k])
+        : [],
     [saved, draft],
   );
 
@@ -92,7 +178,9 @@ export function SecurityContent() {
     Object.entries(fields).map(([key, info]) => [key, info.default]),
   ) as unknown as SecuritySettings;
   const keys = Object.keys(defaults) as Key[];
-  const atDefaults = keys.every((k) => saved[k] === defaults[k] && draft[k] === defaults[k]);
+  const atDefaults = keys.every(
+    (k) => saved[k] === defaults[k] && draft[k] === defaults[k],
+  );
 
   const set = (key: Key, value: number | boolean) => {
     setDraft({ ...draft, [key]: value });
@@ -105,7 +193,9 @@ export function SecurityContent() {
     setError("");
     setNotice("");
     try {
-      const patch = Object.fromEntries(changed.map((k) => [k, draft[k]])) as Partial<SecuritySettings>;
+      const patch = Object.fromEntries(
+        changed.map((k) => [k, draft[k]]),
+      ) as Partial<SecuritySettings>;
       const next = await securityApi.save(patch);
       setSaved(next);
       setDraft(next);
@@ -125,7 +215,9 @@ export function SecurityContent() {
       const next = await securityApi.save(defaults);
       setSaved(next);
       setDraft(next);
-      setNotice("Security settings are back to their defaults. They are enforced now.");
+      setNotice(
+        "Security settings are back to their defaults. They are enforced now.",
+      );
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -147,19 +239,28 @@ export function SecurityContent() {
       <div className="space-y-2">
         <h1 className="text-2xl font-semibold">Security Control</h1>
         <p className="text-lg text-muted-foreground">
-          Security rules for the whole system. Only a Super Admin can change them, and every change is logged.
+          Security rules for the whole system. Only a Super Admin can change
+          them, and every change is logged.
         </p>
-        <DashboardLink href="/security/document" className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
+        <DashboardLink
+          href="/security/document"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+        >
           <FileText className="size-4" />
           Security document: threats, controls and testing
         </DashboardLink>
       </div>
 
       {sections.map((section) => (
-        <section key={section.title} className="flex flex-col gap-2 rounded-xl border p-4">
+        <section
+          key={section.title}
+          className="flex flex-col gap-2 rounded-xl border p-4"
+        >
           <div>
             <h2 className="text-lg font-semibold">{section.title}</h2>
-            <p className="text-sm text-muted-foreground">{section.description}</p>
+            <p className="text-sm text-muted-foreground">
+              {section.description}
+            </p>
           </div>
           <div className="flex flex-col divide-y">
             {section.rows.map((row) => {
@@ -169,10 +270,17 @@ export function SecurityContent() {
               const hasUnitChoice = row.key === "sessionHours";
               const Wrapper = hasUnitChoice ? "div" : "label";
               return (
-                <Wrapper key={row.key} className="flex flex-wrap items-center justify-between gap-4 py-2.5">
+                <Wrapper
+                  key={row.key}
+                  className="flex flex-wrap items-center justify-between gap-4 py-2.5"
+                >
                   <span className="flex flex-col">
                     <span className="text-sm font-medium">{row.label}</span>
-                    {row.hint ? <span className="text-xs text-muted-foreground">{row.hint}</span> : null}
+                    {row.hint ? (
+                      <span className="text-xs text-muted-foreground">
+                        {row.hint}
+                      </span>
+                    ) : null}
                   </span>
                   {info.type === "bool" ? (
                     <input
@@ -191,20 +299,38 @@ export function SecurityContent() {
                         step={1}
                         aria-label={row.label}
                         value={Number.isNaN(value) ? "" : String(value)}
-                        onChange={(e) => set(row.key, e.target.value === "" ? NaN : Number(e.target.value))}
+                        onChange={(e) =>
+                          set(
+                            row.key,
+                            e.target.value === ""
+                              ? NaN
+                              : Number(e.target.value),
+                          )
+                        }
                       />
                       {hasUnitChoice ? (
-                        <span role="group" aria-label="Session length unit" className="flex gap-3">
+                        <span
+                          role="group"
+                          aria-label="Session length unit"
+                          className="flex gap-3"
+                        >
                           {[
                             { label: "Minutes", minutes: true },
                             { label: "Hours", minutes: false },
                           ].map((unit) => (
-                            <label key={unit.label} className="flex cursor-pointer items-center gap-1.5">
+                            <label
+                              key={unit.label}
+                              className="flex cursor-pointer items-center gap-1.5"
+                            >
                               <input
                                 type="checkbox"
                                 className="size-4 accent-[var(--primary)]"
-                                checked={draft.sessionInMinutes === unit.minutes}
-                                onChange={() => set("sessionInMinutes", unit.minutes)}
+                                checked={
+                                  draft.sessionInMinutes === unit.minutes
+                                }
+                                onChange={() =>
+                                  set("sessionInMinutes", unit.minutes)
+                                }
                               />
                               {unit.label}
                             </label>
@@ -232,7 +358,11 @@ export function SecurityContent() {
         <Button
           type="button"
           className="h-10 px-5"
-          disabled={busy || changed.length === 0 || changed.some((k) => Number.isNaN(draft[k]))}
+          disabled={
+            busy ||
+            changed.length === 0 ||
+            changed.some((k) => Number.isNaN(draft[k]))
+          }
           onClick={save}
         >
           {busy ? "Saving..." : "Save changes"}
@@ -250,7 +380,9 @@ export function SecurityContent() {
           Discard
         </Button>
         {changed.length > 0 ? (
-          <span className="text-sm text-muted-foreground">{changed.length} unsaved change{changed.length === 1 ? "" : "s"}</span>
+          <span className="text-sm text-muted-foreground">
+            {changed.length} unsaved change{changed.length === 1 ? "" : "s"}
+          </span>
         ) : null}
         <Button
           type="button"

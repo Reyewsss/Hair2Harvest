@@ -17,6 +17,9 @@ export const FIELDS = {
   // The session length. The name predates the unit choice: it counts minutes when sessionInMinutes is on.
   sessionHours: { type: "int", min: 1, max: 72, default: 8 },
   sessionInMinutes: { type: "bool", default: false },
+  superAdminDeactivationApprovals: { type: "int", min: 1, max: 10, default: 1 },
+  minimumSuperAdminCount: { type: "int", min: 1, max: 20, default: 3 },
+  maximumSuperAdminCount: { type: "int", min: 1, max: 20, default: 5 },
 };
 
 export const DEFAULTS = Object.fromEntries(Object.entries(FIELDS).map(([k, f]) => [k, f.default]));
@@ -45,6 +48,13 @@ export function validate(input) {
     }
     values[key] = raw;
   }
+  if (
+    values.minimumSuperAdminCount !== undefined &&
+    values.maximumSuperAdminCount !== undefined &&
+    values.minimumSuperAdminCount > values.maximumSuperAdminCount
+  ) {
+    return { error: "The minimum Super Admin count cannot exceed the maximum." };
+  }
   return { values };
 }
 
@@ -70,6 +80,8 @@ export async function saveSettings(patch, userId) {
   if (error) return { error };
   const before = await refreshSettings(true);
   const after = { ...before, ...values };
+  const combined = validate(after);
+  if (combined.error) return combined;
   await Settings.updateOne({ key: "security" }, { $set: { values: after, updatedBy: userId } }, { upsert: true });
   cache = after;
   loadedAt = Date.now();

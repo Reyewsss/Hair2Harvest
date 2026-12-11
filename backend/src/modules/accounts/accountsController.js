@@ -6,6 +6,10 @@ import { checkEmail } from "../auth/utils/emailCheck.js";
 import { recordAudit } from "../audit/auditController.js";
 import { toE164 } from "../suppliers/utils/sms.js";
 import { deleteConsentDocument } from "../suppliers/uploadConfig.js";
+import { current as securitySettings } from "../security/securitySettings.js";
+import { SuperAdminDeactivationRequest } from "./superAdminDeactivationModel.js";
+import { canSendOtp, checkOtp, issueOtp } from "../auth/utils/otp.js";
+import { sendOtpEmail } from "../auth/mailConfig/email.js";
 
 const clean = (value) => String(value ?? "").trim();
 const fullName = (first, last) => [first, last].filter(Boolean).join(" ").trim();
@@ -32,27 +36,171 @@ const anotherAdminExists = async (user) =>
   })) > 0;
 
 const isAdminLevel = (role) => ADMIN_ROLES.includes(role);
+const activeSuperAdminCount = () =>
+  User.countDocuments({ role: "superadmin", isActive: true });
+const belowMinimumSuperAdmins = async (res) => {
+  const count = await activeSuperAdminCount();
+  const minimum = securitySettings().minimumSuperAdminCount;
+  if (count <= minimum) {
+    res.status(409).json({
+      message: `This action would leave fewer than ${minimum} active Super Admin accounts.`,
+    });
+    return true;
+  }
+  return false;
+};
 
-// Only a Super Admin may create, promote, modify or remove Super Admin accounts.
-const SUPER_ONLY = "Only a Super Admin can manage Super Admin accounts.";
+// Only a Super Admin may create or promote Super Admin accounts.
+const SUPER_ONLY = "Only a Super Admin can create Super Admin accounts or promote accounts to that role.";
 const deniesSuper = (req, ...roles) => roles.includes("superadmin") && req.user.role !== "superadmin";
+const idString = (id) => String(id?._id ?? id);
+const serializeDeactivationRequest = (request) => ({
+  targetId: idString(request.targetId),
+  requestedById: idString(request.requestedBy),
+  confirmationIds: (request.confirmations ?? []).map(idString),
+  requiredConfirmations: securitySettings().superAdminDeactivationApprovals,
+});
 
 const findTarget = async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     res.status(404).json({ message: "Account not found." });
     return null;
   }
-  const user = await User.findById(req.params.id);
+  const user = await User.findById(req.params.id).select("+deletionOtp");
   if (!user) res.status(404).json({ message: "Account not found." });
   return user;
 };
 
 export const listAccounts = async (_req, res) => {
-  // Everyone who manages accounts sees every account. Super Admin accounts are read-only for Admins
-  // (changing or deleting one is refused in updateAccount, deleteAccount and the ID file routes).
+  // Everyone who manages accounts sees every account.
   // Profile photos are left out of normal queries, so ask for them here.
   const users = await User.find().select("+avatar").sort({ createdAt: -1 });
   res.json({ accounts: users.map((u) => ({ ...u.toSafeJSON(), avatar: u.avatar ?? null })) });
+};
+
+export const listSuperAdminDeactivationRequests = async (_req, res) => {
+  const requests = await SuperAdminDeactivationRequest.find().lean();
+  res.json({ requests: requests.map(serializeDeactivationRequest) });
+};
+
+export const requestSuperAdminDeactivation = async (req, res) => {
+  const target = await findTarget(req, res);
+  if (!target) return;
+  if (target.role !== "superadmin" || !target.isActive) {
+    return res.status(400).json({ message: "Only an active Super Admin account can be requested for deactivation." });
+  }
+  if (await belowMinimumSuperAdmins(res)) return;
+  if (target.id === req.user.id) {
+    return res.status(400).json({ message: "You can't request deactivation of your own account." });
+  }
+
+  const existing = await SuperAdminDeactivationRequest.findOne({ targetId: target._id });
+  if (existing) return res.json({ request: serializeDeactivationRequest(existing) });
+
+  const required = securitySettings().superAdminDeactivationApprovals;
+  const eligible = await User.countDocuments({
+    role: "superadmin",
+    isActive: true,
+    _id: { $nin: [target._id, req.user._id] },
+  });
+  if (eligible < required) {
+    return res.status(409).json({
+      message: `This request needs ${required} other active Super Admin confirmation${required === 1 ? "" : "s"}, but only ${eligible} are available.`,
+    });
+  }
+
+  try {
+    const request = await SuperAdminDeactivationRequest.create({
+      targetId: target._id,
+      requestedBy: req.user._id,
+      confirmations: [],
+    });
+    return res.status(201).json({ request: serializeDeactivationRequest(request) });
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+    const request = await SuperAdminDeactivationRequest.findOne({ targetId: target._id });
+    if (!request) throw error;
+    return res.json({ request: serializeDeactivationRequest(request) });
+  }
+};
+
+export const confirmSuperAdminDeactivation = async (req, res) => {
+  if (req.user.role !== "superadmin") {
+    return res.status(403).json({ message: "Only a Super Admin can confirm this request." });
+  }
+
+  const target = await findTarget(req, res);
+  if (!target) return;
+  if (target.role !== "superadmin" || !target.isActive) {
+    await SuperAdminDeactivationRequest.deleteOne({ targetId: target._id });
+    return res.status(409).json({ message: "The Super Admin account is no longer active." });
+  }
+  if (target.id === req.user.id) {
+    return res.status(400).json({ message: "You can't confirm deactivation of your own account." });
+  }
+
+  const existing = await SuperAdminDeactivationRequest.findOne({ targetId: target._id });
+  if (!existing) return res.status(404).json({ message: "No pending deactivation request was found." });
+  if (idString(existing.requestedBy) === req.user.id) {
+    return res.status(403).json({ message: "Another Super Admin must confirm your request." });
+  }
+  let request = existing;
+  const alreadyConfirmed = (existing.confirmations ?? []).some(
+    (id) => idString(id) === req.user.id,
+  );
+  if (!alreadyConfirmed) {
+    request = await SuperAdminDeactivationRequest.findOneAndUpdate(
+      {
+        targetId: target._id,
+        requestedBy: { $ne: req.user._id },
+        confirmations: { $ne: req.user._id },
+      },
+      { $addToSet: { confirmations: req.user._id } },
+      { new: true },
+    );
+    if (!request) {
+      request = await SuperAdminDeactivationRequest.findOne({ targetId: target._id });
+      if (!request || !(request.confirmations ?? []).some((id) => idString(id) === req.user.id)) {
+        return res.status(404).json({ message: "No pending deactivation request was found." });
+      }
+    }
+  }
+
+  const activeConfirmations = await User.countDocuments({
+    _id: { $in: request.confirmations },
+    role: "superadmin",
+    isActive: true,
+  });
+  const required = securitySettings().superAdminDeactivationApprovals;
+  if (activeConfirmations < required) {
+    return res.json({ request: serializeDeactivationRequest(request), deactivated: false, alreadyConfirmed });
+  }
+  if (await belowMinimumSuperAdmins(res)) return;
+
+  const deactivated = await User.findOneAndUpdate(
+    { _id: target._id, role: "superadmin", isActive: true },
+    { $set: { isActive: false }, $inc: { tokenVersion: 1 } },
+    { new: true },
+  );
+  if (!deactivated) {
+    await SuperAdminDeactivationRequest.deleteOne({ targetId: target._id });
+    const latestTarget = await User.findById(target._id);
+    if (latestTarget && !latestTarget.isActive) {
+      return res.json({ account: latestTarget.toSafeJSON(), deactivated: true });
+    }
+    return res.status(409).json({ message: "The Super Admin account is no longer active." });
+  }
+
+  await SuperAdminDeactivationRequest.deleteOne({ targetId: target._id });
+  await recordAudit({
+    req,
+    action: "update",
+    module: "accounts",
+    item: `${deactivated.name} (${deactivated.email})`,
+    itemId: deactivated._id.toString(),
+    remarks: `account deactivated after ${activeConfirmations} Super Admin confirmation${activeConfirmations === 1 ? "" : "s"}`,
+  });
+  res.json({ account: deactivated.toSafeJSON(), deactivated: true });
 };
 
 export const createAccount = async (req, res) => {
@@ -69,6 +217,15 @@ export const createAccount = async (req, res) => {
   if (emailProblem) return res.status(400).json({ message: emailProblem });
   if (!ROLES.includes(role)) return res.status(400).json({ message: "Choose a role." });
   if (deniesSuper(req, role)) return res.status(403).json({ message: SUPER_ONLY });
+  if (
+    role === "superadmin" &&
+    (await User.countDocuments({ role: "superadmin" })) >=
+      securitySettings().maximumSuperAdminCount
+  ) {
+    return res.status(409).json({
+      message: `The maximum of ${securitySettings().maximumSuperAdminCount} Super Admin accounts has been reached.`,
+    });
+  }
   const problem = validatePassword(password);
   if (problem) return res.status(400).json({ message: problem });
   if (await User.exists({ email })) {
@@ -105,7 +262,35 @@ export const updateAccount = async (req, res) => {
 
   const { role, isActive, password } = req.body ?? {};
   const isSelf = user.id === req.user.id;
-  if (deniesSuper(req, user.role, role)) return res.status(403).json({ message: SUPER_ONLY });
+  if (
+    user.role === "superadmin" &&
+    role !== undefined &&
+    role !== "superadmin" &&
+    (await belowMinimumSuperAdmins(res))
+  ) {
+    return;
+  }
+  if (
+    user.isActive &&
+    isActive === false &&
+    (user.role === "superadmin" || role === "superadmin")
+  ) {
+    return res.status(409).json({ message: "Request Super Admin confirmations to deactivate this account." });
+  }
+  if (user.role === "superadmin" && role !== undefined && role !== user.role) {
+    return res.status(403).json({ message: "A Super Admin account's role cannot be changed." });
+  }
+  if (deniesSuper(req, role)) return res.status(403).json({ message: SUPER_ONLY });
+  if (
+    role === "superadmin" &&
+    role !== user.role &&
+    (await User.countDocuments({ role: "superadmin" })) >=
+      securitySettings().maximumSuperAdminCount
+  ) {
+    return res.status(409).json({
+      message: `The maximum of ${securitySettings().maximumSuperAdminCount} Super Admin accounts has been reached.`,
+    });
+  }
   let invalidateSessions = false;
   const changes = [];
 
@@ -193,17 +378,24 @@ export const updateAccount = async (req, res) => {
 export const deleteAccount = async (req, res) => {
   const user = await findTarget(req, res);
   if (!user) return;
+  if (user.role === "superadmin" && (await belowMinimumSuperAdmins(res))) return;
   if (user.id === req.user.id) {
     return res.status(400).json({ message: "You can't delete your own account." });
   }
-  if (deniesSuper(req, user.role)) return res.status(403).json({ message: SUPER_ONLY });
   if (isAdminLevel(user.role) && !(await anotherAdminExists(user))) {
     return res.status(400).json({ message: "There must be at least one active administrator." });
+  }
+  if (!/^\d{6}$/.test(String(req.body?.otp ?? ""))) {
+    return res.status(400).json({ message: "Enter the 6-digit deletion code sent to the account email." });
+  }
+  if (!(await checkOtp(user, req.body?.otp, "delete-account", "deletionOtp"))) {
+    return res.status(400).json({ message: "Enter a valid, unexpired deletion code sent to the account email." });
   }
 
   const snapshot = { name: user.name, email: user.email, id: user._id.toString() };
   const idDocument = user.idDocument;
   await user.deleteOne();
+  await SuperAdminDeactivationRequest.deleteOne({ targetId: user._id });
   // The ID is personal data and goes with the account. Removed after the account, so a failed
   // delete never leaves an account without its ID; this call logs its own errors.
   if (idDocument) await deleteConsentDocument(idDocument);
@@ -218,6 +410,31 @@ export const deleteAccount = async (req, res) => {
   });
 
   res.json({ message: "Account deleted." });
+};
+
+export const sendAccountDeletionOtp = async (req, res) => {
+  const user = await findTarget(req, res);
+  if (!user) return;
+  if (user.role === "superadmin" && (await belowMinimumSuperAdmins(res))) return;
+  if (user.id === req.user.id) {
+    return res.status(400).json({ message: "You can't delete your own account." });
+  }
+  if (isAdminLevel(user.role) && !(await anotherAdminExists(user))) {
+    return res.status(400).json({ message: "There must be at least one active administrator." });
+  }
+  if (!canSendOtp(user, "delete-account", "deletionOtp")) {
+    return res.status(429).json({ message: "Wait before requesting another deletion code." });
+  }
+
+  const code = await issueOtp(user, "delete-account", "deletionOtp");
+  try {
+    await sendOtpEmail({ to: user.email, name: user.name, code, purpose: "delete-account" });
+  } catch (error) {
+    user.deletionOtp = undefined;
+    await user.save();
+    throw error;
+  }
+  res.json({ message: "A verification code was sent to the account email." });
 };
 
 export const listStaff = async (_req, res) => {

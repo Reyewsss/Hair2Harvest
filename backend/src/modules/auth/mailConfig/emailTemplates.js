@@ -14,6 +14,12 @@ const copy = {
     intro: "Use this code to reset your password:",
     warning: "If you didn't ask for this, you can ignore this email. Your password stays the same.",
   },
+  "delete-account": {
+    subject: "Your Hair2Harvest account deletion code",
+    title: "Confirm account deletion",
+    intro: "Use this code to verify the account deletion requested by an administrator:",
+    warning: "If you didn't expect this request, contact an administrator immediately. Do not share this code.",
+  },
 };
 
 export function failedAttemptsEmail({ name, attempts, lockoutSeconds, resetUrl, resetMinutes }) {

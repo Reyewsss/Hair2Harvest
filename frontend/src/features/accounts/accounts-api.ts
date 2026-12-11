@@ -27,9 +27,25 @@ export interface NewAccount {
   password: string;
 }
 
+export interface SuperAdminDeactivationRequest {
+  targetId: string;
+  requestedById: string;
+  confirmationIds: string[];
+  requiredConfirmations: number;
+}
+
 // All of these are administrator-only on the server.
 export const accountsApi = {
   list: () => api<{ accounts: Account[] }>("/accounts").then((r) => r.accounts),
+  listDeactivationRequests: () =>
+    api<{ requests: SuperAdminDeactivationRequest[] }>("/accounts/deactivation-requests").then((r) => r.requests),
+  requestSuperAdminDeactivation: (id: string) =>
+    api<{ request: SuperAdminDeactivationRequest }>(`/accounts/${id}/deactivation-request`, { method: "POST" }).then((r) => r.request),
+  confirmSuperAdminDeactivation: (id: string) =>
+    api<{ request?: SuperAdminDeactivationRequest; account?: Account; deactivated: boolean }>(
+      `/accounts/${id}/deactivation-confirmation`,
+      { method: "POST" },
+    ),
   create: (input: NewAccount) =>
     api<{ account: Account }>("/accounts", { body: input }).then((r) => r.account),
   update: (
@@ -51,5 +67,8 @@ export const accountsApi = {
   removeId: (id: string) =>
     api<{ account: Account }>(`/accounts/${id}/id-document`, { method: "DELETE" }).then((r) => r.account),
   idUrl: (id: string) => `${API_BASE}/accounts/${id}/id-document`,
-  remove: (id: string) => api<{ message: string }>(`/accounts/${id}`, { method: "DELETE" }),
+  requestDeleteOtp: (id: string) =>
+    api<{ message: string }>(`/accounts/${id}/delete-otp`, { method: "POST" }),
+  remove: (id: string, otp: string) =>
+    api<{ message: string }>(`/accounts/${id}`, { method: "DELETE", body: { otp } }),
 };
