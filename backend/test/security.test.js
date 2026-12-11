@@ -341,6 +341,14 @@ test("Super Admin count limits default safely and cannot be configured inconsist
   assert.match(validateSecuritySettings({ minimumSuperAdminCount: 6, maximumSuperAdminCount: 5 }).error, /cannot exceed the maximum/);
 });
 
+test("session duration is fixed at 5 minutes or limited to 8 hours", () => {
+  assert.deepEqual(validateSecuritySettings({ sessionHours: 5, sessionInMinutes: true }), {
+    values: { sessionHours: 5, sessionInMinutes: true },
+  });
+  assert.match(validateSecuritySettings({ sessionHours: 4, sessionInMinutes: true }).error, /exactly 5 minutes/);
+  assert.match(validateSecuritySettings({ sessionHours: 9, sessionInMinutes: false }).error, /whole number from 1 to 8/);
+});
+
 test("Super Admin count limits block delete, downgrade and promotion at their thresholds", async () => {
   const settings = currentSecuritySettings();
   const previousMinimum = settings.minimumSuperAdminCount;

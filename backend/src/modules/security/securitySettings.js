@@ -14,8 +14,8 @@ export const FIELDS = {
   otpMaxAttempts: { type: "int", min: 3, max: 10, default: 5 },
   otpResendSeconds: { type: "int", min: 15, max: 600, default: 60 },
   staffRequiresOtp: { type: "bool", default: false },
-  // The session length. The name predates the unit choice: it counts minutes when sessionInMinutes is on.
-  sessionHours: { type: "int", min: 1, max: 72, default: 8 },
+  // The field keeps its old name; it stores exactly 5 in minute mode, otherwise 1-8 hours.
+  sessionHours: { type: "int", min: 1, max: 8, default: 8 },
   sessionInMinutes: { type: "bool", default: false },
   superAdminDeactivationApprovals: { type: "int", min: 1, max: 10, default: 1 },
   minimumSuperAdminCount: { type: "int", min: 1, max: 20, default: 3 },
@@ -55,6 +55,13 @@ export function validate(input) {
   ) {
     return { error: "The minimum Super Admin count cannot exceed the maximum." };
   }
+  if (
+    input.sessionInMinutes === true &&
+    input.sessionHours !== undefined &&
+    input.sessionHours !== 5
+  ) {
+    return { error: "Session length must be exactly 5 minutes." };
+  }
   return { values };
 }
 
@@ -70,6 +77,11 @@ export async function refreshSettings(force = false) {
   if (!force && Date.now() - loadedAt < TTL_MS) return cache;
   const doc = await Settings.findOne({ key: "security" }).lean();
   cache = { ...DEFAULTS, ...(doc?.values ?? {}) };
+  if (cache.sessionInMinutes) {
+    cache.sessionHours = 5;
+  } else if (!Number.isInteger(cache.sessionHours) || cache.sessionHours < 1 || cache.sessionHours > 8) {
+    cache.sessionHours = 8;
+  }
   loadedAt = Date.now();
   return cache;
 }
@@ -82,6 +94,9 @@ export async function saveSettings(patch, userId) {
   const after = { ...before, ...values };
   const combined = validate(after);
   if (combined.error) return combined;
+  if (after.sessionInMinutes && after.sessionHours !== 5) {
+    return { error: "Session length must be exactly 5 minutes." };
+  }
   await Settings.updateOne({ key: "security" }, { $set: { values: after, updatedBy: userId } }, { upsert: true });
   cache = after;
   loadedAt = Date.now();

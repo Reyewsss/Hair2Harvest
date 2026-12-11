@@ -107,7 +107,7 @@ const sections: { title: string; description: string; rows: Row[] }[] = [
       {
         key: "sessionHours",
         label: "Normal session length",
-        hint: "Signed out after this, or when the browser closes. Minutes is for testing.",
+        hint: "Signed out after this, or when the browser closes. Minutes is fixed at 5; hours can be set from 1 to 8.",
       },
     ],
   },
@@ -184,6 +184,16 @@ export function SecurityContent() {
 
   const set = (key: Key, value: number | boolean) => {
     setDraft({ ...draft, [key]: value });
+    setNotice("");
+    setError("");
+  };
+
+  const setSessionUnit = (minutes: boolean) => {
+    setDraft({
+      ...draft,
+      sessionInMinutes: minutes,
+      sessionHours: minutes ? 5 : draft.sessionHours,
+    });
     setNotice("");
     setError("");
   };
@@ -290,15 +300,38 @@ export function SecurityContent() {
                       onChange={(e) => set(row.key, e.target.checked)}
                     />
                   ) : (
-                    <span className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <span
+                      className={`flex items-center text-sm text-muted-foreground ${
+                        row.key === "superAdminDeactivationApprovals"
+                          ? "gap-3"
+                          : "gap-2"
+                      }`}
+                    >
                       <input
                         type="number"
-                        className={fieldClass}
-                        min={info.min}
-                        max={info.max}
+                        className={
+                          row.key === "superAdminDeactivationApprovals"
+                            ? "h-10 w-20 rounded-lg border-none bg-secondary px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                            : fieldClass
+                        }
+                        min={
+                          hasUnitChoice && draft.sessionInMinutes ? 5 : info.min
+                        }
+                        max={
+                          hasUnitChoice && draft.sessionInMinutes ? 5 : info.max
+                        }
                         step={1}
                         aria-label={row.label}
-                        value={Number.isNaN(value) ? "" : String(value)}
+                        readOnly={hasUnitChoice && draft.sessionInMinutes}
+                        value={
+                          Number.isNaN(value)
+                            ? ""
+                            : String(
+                                hasUnitChoice && draft.sessionInMinutes
+                                  ? 5
+                                  : value,
+                              )
+                        }
                         onChange={(e) =>
                           set(
                             row.key,
@@ -328,19 +361,27 @@ export function SecurityContent() {
                                 checked={
                                   draft.sessionInMinutes === unit.minutes
                                 }
-                                onChange={() =>
-                                  set("sessionInMinutes", unit.minutes)
-                                }
+                                onChange={() => setSessionUnit(unit.minutes)}
                               />
                               {unit.label}
                             </label>
                           ))}
                         </span>
-                      ) : (
-                        <span className="w-20">{row.unit}</span>
-                      )}
+                      ) : row.unit ? (
+                        <span
+                          className={
+                            row.key === "superAdminDeactivationApprovals"
+                              ? "whitespace-nowrap"
+                              : "w-20"
+                          }
+                        >
+                          {row.unit}
+                        </span>
+                      ) : null}
                       <span className="hidden w-24 text-xs sm:inline">
-                        {info.min}–{info.max}
+                        {hasUnitChoice && draft.sessionInMinutes
+                          ? "5 minutes"
+                          : `${info.min}–${info.max}`}
                       </span>
                     </span>
                   )}

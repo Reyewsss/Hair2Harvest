@@ -12,7 +12,7 @@ export interface SecuritySettings {
   otpMaxAttempts: number;
   otpResendSeconds: number;
   staffRequiresOtp: boolean;
-  sessionHours: number; // counts minutes when sessionInMinutes is on
+  sessionHours: number; // exactly 5 when sessionInMinutes is on; otherwise 1-8 hours
   sessionInMinutes: boolean;
   superAdminDeactivationApprovals: number;
   minimumSuperAdminCount: number;
