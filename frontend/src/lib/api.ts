@@ -27,7 +27,7 @@ type Options = { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: un
  * person's data is never shown to the next person on the same browser.
  * Never cached: /auth/* (session and activity) and /security (the settings page must be live). */
 const CACHE_TTL_MS = 30_000;
-const NEVER_CACHE = ["/auth/", "/security"];
+const NEVER_CACHE = ["/auth/", "/security", "/device/status"];
 const cache = new Map<string, { at: number; data: unknown }>();
 const inflight = new Map<string, Promise<unknown>>();
 

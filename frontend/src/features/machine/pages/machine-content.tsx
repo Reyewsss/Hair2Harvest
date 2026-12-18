@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
+  AlertCircle,
   Activity,
   AlertTriangle,
   Blend,
@@ -11,8 +12,9 @@ import {
   ShieldAlert,
   Square,
   Thermometer,
-  WifiOff,
   Wrench,
+  Wifi,
+  WifiOff,
   Zap,
 } from "lucide-react";
 import { ExportMenu } from "@/features/reports/export-menu";
@@ -24,6 +26,7 @@ import { confirm } from "@/shared/ui/modal";
 import { showResult } from "@/shared/ui/result-modal";
 import { AnimatedNumber } from "@/shared/ui/animated-number";
 import { cn } from "@/lib/utils";
+import { api, errorMessage } from "@/lib/api";
 import { useAuth } from "@/features/auth/context/auth-context";
 import { useCan } from "@/features/auth/access";
 import { DashboardLink } from "@/features/dashboard-shell/components/navigation";
@@ -149,6 +152,8 @@ export function MachineContent() {
       </div>
 
       <SimControls />
+
+      <Esp32DeviceStatus />
 
       {/* ALERTS */}
       {m.fault ? (
@@ -414,6 +419,72 @@ export function MachineContent() {
         </div>
       </section>
     </div>
+  );
+}
+
+type Esp32StatusResponse = {
+  success: boolean;
+  data: {
+    deviceId: string;
+    status: "online" | "offline";
+    online: boolean;
+    lastSeen: string | null;
+    ageMs: number | null;
+  };
+};
+
+function Esp32DeviceStatus() {
+  const [device, setDevice] = useState<Esp32StatusResponse["data"] | null>(null);
+  const [error, setError] = useState("");
+
+  const refresh = useCallback(async () => {
+    try {
+      const response = await api<Esp32StatusResponse>("/device/status");
+      setDevice(response.data);
+      setError("");
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
+
+  const online = device?.online === true;
+  const tone = error || !device
+    ? "bg-muted text-muted-foreground"
+    : online
+      ? "bg-success/10 text-success"
+      : "bg-destructive/10 text-destructive";
+
+  return (
+    <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
+      <div className="flex items-center gap-3">
+        <span className={cn("flex size-10 items-center justify-center rounded-full", tone)}>
+          {error || !device ? <AlertCircle className="size-5" /> : online ? <Wifi className="size-5" /> : <WifiOff className="size-5" />}
+        </span>
+        <div>
+          <h2 className="font-semibold">ESP32 device</h2>
+          <p className="text-sm text-muted-foreground">
+            {error
+              ? `Unable to check status: ${error}`
+              : device?.lastSeen
+                ? `Last reading: ${new Date(device.lastSeen).toLocaleString()}`
+                : device
+                  ? "No readings received yet"
+                  : "Checking device connection…"}
+          </p>
+        </div>
+      </div>
+      <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold", tone)}>
+        {error ? "Unavailable" : !device ? "Checking…" : online ? "Online" : "Offline"}
+      </span>
+    </section>
   );
 }
 
