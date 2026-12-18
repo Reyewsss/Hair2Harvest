@@ -1,0 +1,158 @@
+import crypto from "node:crypto";
+import express from "express";
+import { verifyToken } from "../auth/middleware/verifyToken.js";
+import { AmmoniaReading, Device, SensorReading } from "./sensorModels.js";
+
+const router = express.Router();
+const REQUIRED_FIELDS = ["temperature", "moisture", "ec", "ph", "nitrogen", "phosphorus", "potassium"];
+const RANGES = {
+  temperature: [-50, 100],
+  moisture: [0, 100],
+  ec: [0, 100000],
+  ph: [0, 14],
+  nitrogen: [0, 10000],
+  phosphorus: [0, 10000],
+  potassium: [0, 10000],
+  ammonia: [0, 10000],
+};
+
+const handle = (handler) => (req, res, next) =>
+  Promise.resolve(handler(req, res, next)).catch((error) => {
+    if (Number.isInteger(error.status) && error.status >= 400 && error.status < 500) {
+      return res.status(error.status).json({ success: false, message: error.message });
+    }
+    return next(error);
+  });
+
+function apiKeyIsValid(provided, expected) {
+  if (!provided || !expected) return false;
+  const actualBytes = Buffer.from(String(provided));
+  const expectedBytes = Buffer.from(expected);
+  return actualBytes.length === expectedBytes.length && crypto.timingSafeEqual(actualBytes, expectedBytes);
+}
+
+function validateReading(body) {
+  const deviceId = typeof body.deviceId === "string" ? body.deviceId.trim() : "";
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$/.test(deviceId)) {
+    throw Object.assign(new Error("deviceId is missing or invalid."), { status: 400 });
+  }
+  const expectedDeviceId = (process.env.DEVICE_ID || "ESP32-001").trim();
+  if (deviceId !== expectedDeviceId) {
+    throw Object.assign(new Error(`Unknown deviceId. Expected ${expectedDeviceId}.`), { status: 403 });
+  }
+
+  const reading = {};
+  for (const field of REQUIRED_FIELDS) {
+    const value = body[field];
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      throw Object.assign(new Error(`${field} must be a finite number.`), { status: 400 });
+    }
+    const [min, max] = RANGES[field];
+    if (value < min || value > max) {
+      throw Object.assign(new Error(`${field} is outside the accepted range (${min} to ${max}).`), { status: 400 });
+    }
+    reading[field] = value;
+  }
+
+  let ammonia = null;
+  const rawAmmonia = body.ammonia;
+  if (rawAmmonia !== undefined && rawAmmonia !== null && rawAmmonia !== "") {
+    if (typeof rawAmmonia !== "number" || !Number.isFinite(rawAmmonia)) {
+      throw Object.assign(new Error("ammonia must be a finite number when provided."), { status: 400 });
+    }
+    const [min, max] = RANGES.ammonia;
+    if (rawAmmonia < min || rawAmmonia > max) {
+      throw Object.assign(new Error(`ammonia is outside the accepted range (${min} to ${max}).`), { status: 400 });
+    }
+    ammonia = rawAmmonia;
+  }
+
+  return { deviceId, reading, ammonia };
+}
+
+router.post("/sensor-data", handle(async (req, res) => {
+  const expectedKey = process.env.DEVICE_API_KEY?.trim();
+  if (!expectedKey) return res.status(500).json({ success: false, message: "DEVICE_API_KEY is not configured on the server." });
+  if (!apiKeyIsValid(req.get("x-api-key"), expectedKey)) {
+    return res.status(401).json({ success: false, message: "Unauthorized: invalid or missing device API key." });
+  }
+  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+    return res.status(400).json({ success: false, message: "Request body must be a JSON object." });
+  }
+
+  const { deviceId, reading, ammonia } = validateReading(req.body);
+  const timestamp = new Date();
+  await SensorReading.create({ deviceId, ...reading, timestamp });
+  let ammoniaStored = false;
+  if (ammonia !== null) {
+    await AmmoniaReading.create({ deviceId, ammonia, timestamp });
+    ammoniaStored = true;
+  }
+  await Device.findOneAndUpdate(
+    { deviceId },
+    {
+      $set: {
+        deviceName: process.env.DEVICE_NAME || "Hairc2Harvest Curing Bin",
+        deviceType: process.env.DEVICE_TYPE || "NodeMCU ESP32-S",
+        lastSeen: timestamp,
+        status: "online",
+      },
+      $setOnInsert: { createdAt: timestamp },
+    },
+    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
+  ).exec();
+
+  return res.status(201).json({
+    success: true,
+    message: "Sensor data received successfully",
+    data: { deviceId, timestamp: timestamp.toISOString(), ammoniaStored, duplicate: false },
+  });
+}));
+
+router.get("/sensor-data/latest", verifyToken, handle(async (_req, res) => {
+  const deviceId = process.env.DEVICE_ID || "ESP32-001";
+  const latest = await SensorReading.findOne({ deviceId }).sort({ timestamp: -1 }).lean().exec();
+  return res.json({
+    success: true,
+    data: latest || null,
+    hasData: Boolean(latest),
+    status: latest && Date.now() - new Date(latest.timestamp).getTime() <= 30000 ? "online" : "offline",
+    lastUpdated: latest ? new Date(latest.timestamp).toISOString() : null,
+  });
+}));
+
+router.get("/ammonia/latest", verifyToken, handle(async (_req, res) => {
+  const deviceId = process.env.DEVICE_ID || "ESP32-001";
+  const latest = await AmmoniaReading.findOne({ deviceId }).sort({ timestamp: -1 }).lean().exec();
+  return res.json({
+    success: true,
+    data: latest
+      ? { deviceId: latest.deviceId, ammonia: latest.ammonia, timestamp: new Date(latest.timestamp).toISOString() }
+      : null,
+    reading: latest ? latest.ammonia : null,
+    status: latest && Date.now() - new Date(latest.timestamp).getTime() <= 30000 ? "online" : "offline",
+  });
+}));
+
+router.get("/device/status", verifyToken, handle(async (_req, res) => {
+  const deviceId = process.env.DEVICE_ID || "ESP32-001";
+  const device = await Device.findOne({ deviceId }).select("deviceId lastSeen").lean().exec();
+  const lastSeen = device?.lastSeen ? new Date(device.lastSeen) : null;
+  const ageMs = lastSeen ? Math.max(0, Date.now() - lastSeen.getTime()) : null;
+  const onlineThresholdMs = Number(process.env.DEVICE_ONLINE_THRESHOLD_MS) || 30_000;
+  const online = ageMs !== null && ageMs <= onlineThresholdMs;
+
+  return res.json({
+    success: true,
+    data: {
+      deviceId,
+      status: online ? "online" : "offline",
+      online,
+      lastSeen: lastSeen ? lastSeen.toISOString() : null,
+      ageMs,
+      onlineThresholdMs,
+    },
+  });
+}));
+
+export default router;
