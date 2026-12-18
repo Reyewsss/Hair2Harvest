@@ -7,13 +7,16 @@ import {
   type RefObject,
 } from "react";
 import {
+  Archive,
   CalendarClock,
   CornerDownLeft,
   FileText,
   MapPin,
+  ShieldCheck,
   Store,
   Truck,
   UserRound,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { CmdIcon, SearchIcon } from "./icons";
@@ -43,6 +46,10 @@ type Result = {
 
 // Pages beyond the sidebar list. Reports is left out: it's a 404 for now.
 const EXTRA_PAGES: { name: string; href: string; icon: LucideIcon; keywords: string }[] = [
+  { name: "Enrolled shops", href: "/suppliers/enrolled", icon: Store, keywords: "contributor approved partners enrolled" },
+  { name: "Candidates", href: "/suppliers/candidates", icon: ShieldCheck, keywords: "contributor shops waiting review" },
+  { name: "Rejected", href: "/suppliers/rejected", icon: X, keywords: "contributor declined shops" },
+  { name: "Archived", href: "/suppliers/archived", icon: Archive, keywords: "contributor archived shops restore" },
   { name: "Pickup schedule", href: "/suppliers/schedule", icon: CalendarClock, keywords: "calendar collection plan" },
   { name: "Collection tracking", href: "/suppliers/tracking", icon: Truck, keywords: "pickups collected status photo" },
   { name: "My profile", href: "/profile", icon: UserRound, keywords: "account password settings me" },

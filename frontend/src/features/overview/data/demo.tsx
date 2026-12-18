@@ -30,7 +30,11 @@ const InventoryContent = lazy(() => import("@/features/inventory/pages/inventory
 const InventoryViewPage = lazy(() => import("@/features/inventory/pages/inventory-view-page").then((m) => ({ default: m.InventoryViewPage })));
 const MachineContent = lazy(() => import("@/features/machine/pages/machine-content.tsx").then((m) => ({ default: m.MachineContent })));
 const CompostingContent = lazy(() => import("@/features/composting/pages/composting-content").then((m) => ({ default: m.CompostingContent })));
-const SuppliersContent = lazy(() => import("@/features/suppliers/pages/suppliers-content.tsx").then((m) => ({ default: m.SuppliersContent })));
+const SuppliersLandingPage = lazy(() => import("@/features/suppliers/pages/suppliers-landing-page").then((m) => ({ default: m.SuppliersLandingPage })));
+const EnrolledSuppliersPage = lazy(() => import("@/features/suppliers/pages/enrolled-suppliers-page").then((m) => ({ default: m.EnrolledSuppliersPage })));
+const CandidateSuppliersPage = lazy(() => import("@/features/suppliers/pages/candidate-suppliers-page").then((m) => ({ default: m.CandidateSuppliersPage })));
+const RejectedSuppliersPage = lazy(() => import("@/features/suppliers/pages/rejected-suppliers-page").then((m) => ({ default: m.RejectedSuppliersPage })));
+const ArchivedSuppliersPage = lazy(() => import("@/features/suppliers/pages/archived-suppliers-page").then((m) => ({ default: m.ArchivedSuppliersPage })));
 const SupplierProfilePage = lazy(() => import("@/features/suppliers/pages/supplier-profile-page.tsx").then((m) => ({ default: m.SupplierProfilePage })));
 const PickupScheduleView = lazy(() => import("@/features/suppliers/pages/pickup-schedule-view").then((m) => ({ default: m.PickupScheduleView })));
 const PickupTrackingView = lazy(() => import("@/features/suppliers/pages/pickup-tracking-view").then((m) => ({ default: m.PickupTrackingView })));
@@ -56,7 +60,15 @@ function DashboardRoute() {
   } else if (pathname.startsWith("/inventory/")) {
     content = <InventoryViewPage tab={pathname.split("/")[2]} />;
   } else if (pathname === "/suppliers") {
-    content = <SuppliersContent />;
+    content = <SuppliersLandingPage />;
+  } else if (pathname === "/suppliers/enrolled") {
+    content = <EnrolledSuppliersPage />;
+  } else if (pathname === "/suppliers/candidates") {
+    content = <CandidateSuppliersPage />;
+  } else if (pathname === "/suppliers/rejected") {
+    content = <RejectedSuppliersPage />;
+  } else if (pathname === "/suppliers/archived") {
+    content = <ArchivedSuppliersPage />;
   } else if (pathname === "/suppliers/schedule") {
     content = <PickupScheduleView />;
   } else if (pathname === "/suppliers/tracking") {
