@@ -14,7 +14,13 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/button";
-import { pickupsApi } from "../suppliers-api";
+import { pickupsApi, staffApi } from "../suppliers-api";
+import {
+  PickupFiltersBar,
+  emptyPickupFilters,
+  filterPickups,
+  type PickupFilters,
+} from "../components/pickup-filters-bar";
 import { SupplierLink } from "../components/supplier-link";
 import {
   Table,
@@ -304,6 +310,8 @@ export function PickupTrackingView() {
   const canVerifyDelivery = useCan("suppliers:edit");
   const [activePickups, setActivePickups] = useState<any[]>([]);
   const [deliveredPickups, setDeliveredPickups] = useState<any[]>([]);
+  const [staffList, setStaffList] = useState<any[]>([]);
+  const [filters, setFilters] = useState<PickupFilters>(emptyPickupFilters);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -332,6 +340,7 @@ export function PickupTrackingView() {
 
   useEffect(() => {
     loadTracking();
+    staffApi.list().then(setStaffList).catch(() => setStaffList([]));
   }, []);
 
   /* ─── Status update ───────────────────────────────────────────── */
@@ -469,15 +478,26 @@ export function PickupTrackingView() {
   const overdue = activePickups.filter(
     (p) => p.status === "scheduled" && p.scheduledDate < today,
   ).length;
+
+  const staffId = (ref: any) => {
+    if (!ref) return "";
+    return String(typeof ref === "object" ? ref.id ?? ref._id ?? "" : ref);
+  };
+  const resolveShop = (ref: any) => (ref && typeof ref === "object" ? ref : {});
+  const resolveStaff = (ref: any) => (ref && typeof ref === "object" ? ref : null);
+
+  const filterArgs = [resolveShop, resolveStaff, staffId] as const;
+  const searchedActive = filterPickups(sortedActive, filters, ...filterArgs);
+  const searchedDelivered = filterPickups(deliveredPickups, filters, ...filterArgs);
   const visiblePickups =
     filter === "all"
-      ? sortedActive
-      : sortedActive.filter((p) => p.status === filter);
+      ? searchedActive
+      : searchedActive.filter((p) => p.status === filter);
   // 10 rows per table
   const activePaged = usePaged(visiblePickups);
-  const deliveredPaged = usePaged(deliveredPickups);
+  const deliveredPaged = usePaged(searchedDelivered);
   const filterTabs = [
-    { value: "all" as const, label: "All", count: activePickups.length },
+    { value: "all" as const, label: "All", count: searchedActive.length },
     {
       value: "scheduled" as const,
       label: "To collect",
@@ -508,10 +528,10 @@ export function PickupTrackingView() {
       {/* Header */}
       <div className="space-y-3">
         <SupplierLink
-          href="/suppliers"
+          href="/schedule"
           className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
-          <ChevronLeft className="size-4" /> All suppliers
+          <ChevronLeft className="size-4" /> Schedule
         </SupplierLink>
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold">Pickup Tracking</h1>
@@ -520,6 +540,13 @@ export function PickupTrackingView() {
           </p>
         </div>
       </div>
+
+      <PickupFiltersBar
+        filters={filters}
+        onChange={setFilters}
+        staffList={staffList}
+        showStatus={false}
+      />
 
       {/* Summary */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -546,7 +573,7 @@ export function PickupTrackingView() {
         <StatCard
           icon={PackageCheck}
           label="Delivered"
-          value={loading ? "…" : deliveredPickups.length}
+          value={loading ? "…" : searchedDelivered.length}
           note="All-time pickups"
           tone="success"
         />
@@ -567,7 +594,7 @@ export function PickupTrackingView() {
             ? "Overdue, today's and upcoming pickups. Collect with a photo, then verify the delivery."
             : "Overdue, today's and upcoming pickups. Collect with a photo; an admin or operator verifies the delivery."
         }
-        aside={<CountPill>{activePickups.length} active</CountPill>}
+        aside={<CountPill>{searchedActive.length} active</CountPill>}
       >
         <div className="flex flex-wrap gap-2 border-b px-5 py-3">
           {filterTabs.map((t) => (
@@ -617,12 +644,12 @@ export function PickupTrackingView() {
                 colSpan={6}
                 icon={Truck}
                 title={
-                  activePickups.length === 0
+                  visiblePickups.length === 0
                     ? "No active pickups"
                     : "Nothing in this tab"
                 }
                 description={
-                  activePickups.length === 0
+                  visiblePickups.length === 0
                     ? "Pickups you schedule will show up here until they are delivered."
                     : "Try another tab to see the rest of the active pickups."
                 }
@@ -740,7 +767,7 @@ export function PickupTrackingView() {
         icon={PackageCheck}
         title="Delivered History"
         description="Completed pickups with photo proof."
-        aside={<CountPill>{deliveredPickups.length} delivered</CountPill>}
+        aside={<CountPill>{searchedDelivered.length} delivered</CountPill>}
       >
         <Table>
           <TableHeader>
@@ -757,7 +784,7 @@ export function PickupTrackingView() {
           <TableBody>
             {loading ? (
               <TableSkeleton colSpan={7} />
-            ) : deliveredPickups.length === 0 ? (
+            ) : searchedDelivered.length === 0 ? (
               <TableEmpty
                 colSpan={7}
                 icon={PackageCheck}

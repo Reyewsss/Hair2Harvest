@@ -36,7 +36,10 @@ const CandidateSuppliersPage = lazy(() => import("@/features/suppliers/pages/can
 const RejectedSuppliersPage = lazy(() => import("@/features/suppliers/pages/rejected-suppliers-page").then((m) => ({ default: m.RejectedSuppliersPage })));
 const ArchivedSuppliersPage = lazy(() => import("@/features/suppliers/pages/archived-suppliers-page").then((m) => ({ default: m.ArchivedSuppliersPage })));
 const SupplierProfilePage = lazy(() => import("@/features/suppliers/pages/supplier-profile-page.tsx").then((m) => ({ default: m.SupplierProfilePage })));
-const PickupScheduleView = lazy(() => import("@/features/suppliers/pages/pickup-schedule-view").then((m) => ({ default: m.PickupScheduleView })));
+const ScheduleTodayPage = lazy(() => import("@/features/suppliers/pages/schedule-today-page").then((m) => ({ default: m.ScheduleTodayPage })));
+const ScheduleUpcomingPage = lazy(() => import("@/features/suppliers/pages/schedule-upcoming-page").then((m) => ({ default: m.ScheduleUpcomingPage })));
+const ScheduleOldRecordsPage = lazy(() => import("@/features/suppliers/pages/schedule-old-records-page").then((m) => ({ default: m.ScheduleOldRecordsPage })));
+const ScheduleArchivedPage = lazy(() => import("@/features/suppliers/pages/schedule-archived-page").then((m) => ({ default: m.ScheduleArchivedPage })));
 const PickupTrackingView = lazy(() => import("@/features/suppliers/pages/pickup-tracking-view").then((m) => ({ default: m.PickupTrackingView })));
 
 function DashboardRoute() {
@@ -69,9 +72,15 @@ function DashboardRoute() {
     content = <RejectedSuppliersPage />;
   } else if (pathname === "/suppliers/archived") {
     content = <ArchivedSuppliersPage />;
-  } else if (pathname === "/suppliers/schedule") {
-    content = <PickupScheduleView />;
-  } else if (pathname === "/suppliers/tracking") {
+  } else if (pathname === "/schedule" || pathname === "/suppliers/schedule") {
+    content = <ScheduleTodayPage />;
+  } else if (pathname === "/schedule/upcoming") {
+    content = <ScheduleUpcomingPage />;
+  } else if (pathname === "/schedule/old-records") {
+    content = <ScheduleOldRecordsPage />;
+  } else if (pathname === "/schedule/archived") {
+    content = <ScheduleArchivedPage />;
+  } else if (pathname === "/track" || pathname === "/suppliers/tracking") {
     content = <PickupTrackingView />;
   } else if (pathname.startsWith("/suppliers/")) {
     content = <SupplierProfilePage supplierId={pathname.split("/")[2]} />;

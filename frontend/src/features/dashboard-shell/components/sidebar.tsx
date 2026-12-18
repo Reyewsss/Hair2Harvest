@@ -44,6 +44,12 @@ import {
   isSupplierSection,
 } from "@/features/suppliers/data/supplier-tabs";
 import {
+  SCHEDULE_HREF,
+  getActivePickupTab,
+  pickupTabs,
+  isPickupSection,
+} from "@/features/suppliers/data/pickup-tabs";
+import {
   REPORTS_HREF,
   getActiveReportCategory,
   isReportsSection,
@@ -187,6 +193,15 @@ const navGroups: Record<string, NavGroupConfig> = {
     items: supplierTabs,
     isSection: isSupplierSection,
     activeItem: getActiveSupplierTab,
+  },
+  [SCHEDULE_HREF]: {
+    // Schedule is a top-level item with its own dropdown, like Contributor.
+    overview: false,
+    toggleOnRowClick: true,
+    menuLabel: "Today's Route",
+    items: pickupTabs,
+    isSection: isPickupSection,
+    activeItem: getActivePickupTab,
   },
   [INVENTORY_HREF]: {
     overview: true,
@@ -392,7 +407,7 @@ const navigationSections: { label: string; hrefs: string[] }[] = [
   { label: "Overview", hrefs: ["/"] },
   {
     label: "Operations",
-    hrefs: ["/suppliers", "/inventory", "/machine", "/composting"],
+    hrefs: ["/suppliers", "/schedule", "/track", "/inventory", "/machine", "/composting"],
   },
   { label: "Management", hrefs: ["/accounts", "/security", "/reports"] },
 ];

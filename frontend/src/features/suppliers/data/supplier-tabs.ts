@@ -37,8 +37,6 @@ export const supplierTabs = [
   { value: "candidates", label: "Candidates", href: "/suppliers/candidates" },
   { value: "rejected", label: "Rejected", href: "/suppliers/rejected" },
   { value: "archived", label: "Archived", href: "/suppliers/archived" },
-  { value: "schedule", label: "Schedule", href: "/suppliers/schedule" },
-  { value: "tracking", label: "Track", href: "/suppliers/tracking" },
 ];
 
 export const isSupplierSectionKey = (value: string): value is SupplierSection =>

@@ -50,8 +50,11 @@ const EXTRA_PAGES: { name: string; href: string; icon: LucideIcon; keywords: str
   { name: "Candidates", href: "/suppliers/candidates", icon: ShieldCheck, keywords: "contributor shops waiting review" },
   { name: "Rejected", href: "/suppliers/rejected", icon: X, keywords: "contributor declined shops" },
   { name: "Archived", href: "/suppliers/archived", icon: Archive, keywords: "contributor archived shops restore" },
-  { name: "Pickup schedule", href: "/suppliers/schedule", icon: CalendarClock, keywords: "calendar collection plan" },
-  { name: "Collection tracking", href: "/suppliers/tracking", icon: Truck, keywords: "pickups collected status photo" },
+  { name: "Schedule overview", href: "/schedule", icon: CalendarClock, keywords: "calendar collection plan today" },
+  { name: "Upcoming schedule", href: "/schedule/upcoming", icon: CalendarClock, keywords: "future pickups dates" },
+  { name: "Old records", href: "/schedule/old-records", icon: CalendarClock, keywords: "past delivered history" },
+  { name: "Archived pickups", href: "/schedule/archived", icon: CalendarClock, keywords: "cancelled restored deleted" },
+  { name: "Collection tracking", href: "/track", icon: Truck, keywords: "pickups collected status photo" },
   { name: "My profile", href: "/profile", icon: UserRound, keywords: "account password settings me" },
 ];
 

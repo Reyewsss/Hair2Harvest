@@ -40,15 +40,24 @@ import {
   SectionCard,
   StatCard,
   TableEmpty,
-  TablePager,
   TableSkeleton,
   formatPickupDate,
   formatPickupTime,
-  usePaged,
 } from "../components/pickup-ui";
 import { ActionButton } from "../components/action-button";
 import { closeModal, confirm, openModal } from "@/shared/ui/modal";
 import { isDuplicateError, showResult } from "@/shared/ui/result-modal";
+import {
+  pickupSectionMeta,
+  type PickupSection,
+} from "../data/pickup-tabs";
+import {
+  PickupFiltersBar,
+  emptyPickupFilters,
+  filterPickups,
+  type PickupFilters,
+} from "../components/pickup-filters-bar";
+import { SupplierPagination } from "../components/supplier-pagination";
 
 /** Native <select> with a real chevron icon inset from the right edge. */
 function SelectBox({
@@ -247,13 +256,20 @@ function staffNoticeLine(notice: StaffNotice) {
   return { ok: fine(notice.sms) && fine(notice.email), text: `Assigned staff: ${parts.join(", ")}.` };
 }
 
-export function PickupScheduleView() {
+export function PickupScheduleView({
+  section = "today",
+}: {
+  section?: PickupSection;
+}) {
   const { suppliers, allSuppliers } = useSuppliers();
   const [date, setDate] = useState(() => manilaNow().date);
   const [activePickups, setActivePickups] = useState<any[]>([]);
   const [pastPickups, setPastPickups] = useState<any[]>([]);
   const [allActive, setAllActive] = useState<any[]>([]);
   const [archivedPickups, setArchivedPickups] = useState<any[]>([]);
+  const [filters, setFilters] = useState<PickupFilters>(emptyPickupFilters);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(25);
   const [loading, setLoading] = useState(false);
   const [staffList, setStaffList] = useState<any[]>([]);
 
@@ -562,6 +578,56 @@ export function PickupScheduleView() {
     ref && typeof ref === "object" ? ref : supplierById.get(String(ref));
   const resolveStaff = (ref: any) =>
     ref && typeof ref === "object" ? ref : staffById.get(String(ref));
+  const staffId = (ref: any) => {
+    if (!ref) return "";
+    return String(
+      typeof ref === "object" ? ref.id ?? ref._id ?? "" : ref,
+    );
+  };
+
+  useEffect(() => {
+    setPage(1);
+  }, [filters, section, date]);
+
+  // Filters apply to every section table, consistently.
+  const visibleActive = filterPickups(
+    activePickups,
+    filters,
+    resolveShop,
+    resolveStaff,
+    staffId,
+  );
+  const visibleUpcoming = filterPickups(
+    allActive.filter((p) => p.scheduledDate?.slice(0, 10) !== date),
+    filters,
+    resolveShop,
+    resolveStaff,
+    staffId,
+  );
+  const visiblePast = filterPickups(
+    pastPickups,
+    filters,
+    resolveShop,
+    resolveStaff,
+    staffId,
+  );
+  const visibleArchived = filterPickups(
+    archivedPickups,
+    filters,
+    resolveShop,
+    resolveStaff,
+    staffId,
+  );
+
+  const sectionRows =
+    section === "upcoming"
+      ? visibleUpcoming
+      : section === "old-records"
+        ? visiblePast
+        : section === "archived"
+          ? visibleArchived
+          : visibleActive;
+  const pageRows = sectionRows.slice((page - 1) * limit, page * limit);
 
   const unassignedCount = activePickups.filter(
     (p) => !resolveStaff(p.assignedTo),
@@ -569,24 +635,12 @@ export function PickupScheduleView() {
   const deliveredCount = pastPickups.filter(
     (p) => p.status === "delivered",
   ).length;
-  const isToday = date === now.date;
 
   // Still "scheduled" after its date and time: nobody has collected it. `now` ticks, so a row
   // turns overdue without a reload. Both sides are Philippine time.
   const isOverdue = (p: any) =>
     p.status === "scheduled" &&
     `${p.scheduledDate?.slice(0, 10)}T${p.scheduledTime}` < `${now.date}T${now.time}`;
-
-  // Active pickups on dates other than the one selected above.
-  const upcomingPickups = allActive.filter(
-    (p) => p.scheduledDate?.slice(0, 10) !== date,
-  );
-
-  // 10 rows per table
-  const activePaged = usePaged(activePickups);
-  const upcomingPaged = usePaged(upcomingPickups);
-  const pastPaged = usePaged(pastPickups);
-  const archivedPaged = usePaged(archivedPickups);
 
   // Edit / Archive / Delete for a scheduled pickup, shared by both active tables.
   // Each button spins while its own action runs; the row's other buttons lock meanwhile.
@@ -623,24 +677,36 @@ export function PickupScheduleView() {
     );
   };
 
+  const meta = pickupSectionMeta[section];
+  const sectionCount = sectionRows.length;
+  const isToday = date === now.date;
+
   return (
     <div className="flex w-full flex-col gap-4 p-4">
       {/* Header */}
       <div className="space-y-3">
         <SupplierLink
-          href="/suppliers"
+          href="/schedule"
           className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
-          <ChevronLeft className="size-4" /> All suppliers
+          <ChevronLeft className="size-4" /> Schedule overview
         </SupplierLink>
         <div className="space-y-1">
-          <h1 className="text-2xl font-semibold">Collection Scheduling</h1>
-          <p className="text-muted-foreground">
-            Plan routes, assign staff, and notify shops via SMS.
-          </p>
+          <h1 className="text-2xl font-semibold">{meta.title}</h1>
+          <p className="text-muted-foreground">{meta.note}</p>
         </div>
       </div>
 
+      <PickupFiltersBar
+        filters={filters}
+        onChange={setFilters}
+        staffList={staffList}
+        showStatus={section !== "archived"}
+      />
+
+
+      {section === "today" ? (
+      <>
       {/* Summary */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
@@ -777,13 +843,17 @@ export function PickupScheduleView() {
           </div>
         </form>
       </SectionCard>
+      </>
+      ) : null}
 
+      {section === "today" ? (
+      <>
       {/* Active route */}
       <SectionCard
         icon={Route}
         title={`Route for ${formatPickupDate(date)}`}
         description="Pickups for the selected date."
-        aside={<CountPill>{activePickups.length} scheduled</CountPill>}
+        aside={<CountPill>{visibleActive.length} scheduled</CountPill>}
       >
         <Table>
           <TableHeader>
@@ -799,7 +869,7 @@ export function PickupScheduleView() {
           <TableBody>
             {loading ? (
               <TableSkeleton colSpan={6} />
-            ) : activePickups.length === 0 ? (
+            ) : visibleActive.length === 0 ? (
               <TableEmpty
                 colSpan={6}
                 icon={CalendarDays}
@@ -807,7 +877,7 @@ export function PickupScheduleView() {
                 description="Use the form above to add one, or pick another date."
               />
             ) : (
-              activePaged.rows.map((p) => {
+              pageRows.map((p) => {
                 const shop = resolveShop(p.supplierId);
                 return (
                   <TableRow key={p._id}>
@@ -860,15 +930,16 @@ export function PickupScheduleView() {
             )}
           </TableBody>
         </Table>
-        <TablePager {...activePaged} />
       </SectionCard>
+      </>
+      ) : null}
 
-      {/* Upcoming — other dates */}
+      {section === "upcoming" ? (
       <SectionCard
         icon={CalendarClock}
         title="Upcoming Schedule"
         description="Active pickups on other dates."
-        aside={<CountPill>{upcomingPickups.length} upcoming</CountPill>}
+        aside={<CountPill>{visibleUpcoming.length} upcoming</CountPill>}
       >
         <Table>
           <TableHeader>
@@ -884,7 +955,7 @@ export function PickupScheduleView() {
           <TableBody>
             {loading && allActive.length === 0 ? (
               <TableSkeleton colSpan={6} />
-            ) : upcomingPickups.length === 0 ? (
+            ) : visibleUpcoming.length === 0 ? (
               <TableEmpty
                 colSpan={6}
                 icon={CalendarClock}
@@ -892,7 +963,7 @@ export function PickupScheduleView() {
                 description="Pickups scheduled for other days will show up here."
               />
             ) : (
-              upcomingPaged.rows.map((p) => {
+              pageRows.map((p) => {
                 const shop = resolveShop(p.supplierId);
                 return (
                   <TableRow key={p._id}>
@@ -934,15 +1005,15 @@ export function PickupScheduleView() {
             )}
           </TableBody>
         </Table>
-        <TablePager {...upcomingPaged} />
       </SectionCard>
+      ) : null}
 
-      {/* Past records */}
+      {section === "old-records" ? (
       <SectionCard
         icon={History}
         title="Old Records"
         description="Past pickups across all dates."
-        aside={<CountPill>{pastPickups.length} records</CountPill>}
+        aside={<CountPill>{visiblePast.length} records</CountPill>}
       >
         <Table>
           <TableHeader>
@@ -955,9 +1026,9 @@ export function PickupScheduleView() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {loading && pastPickups.length === 0 ? (
+            {loading && visiblePast.length === 0 ? (
               <TableSkeleton colSpan={5} />
-            ) : pastPickups.length === 0 ? (
+            ) : visiblePast.length === 0 ? (
               <TableEmpty
                 colSpan={5}
                 icon={History}
@@ -965,7 +1036,7 @@ export function PickupScheduleView() {
                 description="Completed and past pickups will appear here."
               />
             ) : (
-              pastPaged.rows.map((p) => (
+              pageRows.map((p) => (
                 <TableRow key={p._id}>
                   <TableCell className="pl-5 tabular-nums">
                     {formatPickupDate(p.scheduledDate, "MMM d, yyyy")}
@@ -988,15 +1059,15 @@ export function PickupScheduleView() {
             )}
           </TableBody>
         </Table>
-        <TablePager {...pastPaged} />
       </SectionCard>
+      ) : null}
 
-      {/* Archived */}
+      {section === "archived" ? (
       <SectionCard
         icon={Archive}
         title="Archived"
         description="Archived pickups. Restore them or delete them for good."
-        aside={<CountPill>{archivedPickups.length} archived</CountPill>}
+        aside={<CountPill>{visibleArchived.length} archived</CountPill>}
       >
         <Table>
           <TableHeader>
@@ -1009,9 +1080,9 @@ export function PickupScheduleView() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {loading && archivedPickups.length === 0 ? (
+            {loading && visibleArchived.length === 0 ? (
               <TableSkeleton colSpan={5} />
-            ) : archivedPickups.length === 0 ? (
+            ) : visibleArchived.length === 0 ? (
               <TableEmpty
                 colSpan={5}
                 icon={Archive}
@@ -1019,7 +1090,7 @@ export function PickupScheduleView() {
                 description="Archive a scheduled pickup to keep it here without deleting it."
               />
             ) : (
-              archivedPaged.rows.map((p) => (
+              pageRows.map((p) => (
                 <TableRow key={p._id}>
                   <TableCell className="pl-5 tabular-nums">
                     {formatPickupDate(p.scheduledDate, "MMM d, yyyy")}
@@ -1059,8 +1130,16 @@ export function PickupScheduleView() {
             )}
           </TableBody>
         </Table>
-        <TablePager {...archivedPaged} />
       </SectionCard>
+      ) : null}
+
+      <SupplierPagination
+        page={page}
+        limit={limit}
+        total={sectionCount}
+        onPageChange={setPage}
+        onLimitChange={setLimit}
+      />
     </div>
   );
 }
