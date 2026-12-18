@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity,
+  AlertCircle,
   Blend,
   CheckCircle2,
   Droplets,
@@ -10,6 +11,8 @@ import {
   Scale,
   SkipForward,
   Thermometer,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
 import { Button } from "@/shared/ui/button.tsx";
 import { ActionButton } from "@/shared/ui/action-button";
@@ -19,7 +22,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { showResult } from "@/shared/ui/result-modal";
 import { AnimatedNumber } from "@/shared/ui/animated-number";
 import { cn } from "@/lib/utils";
-import { errorMessage } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import { useCan } from "@/features/auth/access";
 import { inventoryApi } from "@/features/inventory/inventory-api";
 import { ListSkeleton } from "@/shared/ui/page-skeleton";
@@ -50,6 +53,7 @@ export function CompostingContent() {
   const canControl = useCan("monitoring:control"); // Staff can only monitor
   const [creating, setCreating] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"simulation" | "live">("simulation");
 
   // Raw hair on hand comes from the real inventory (sacks); starting a batch deducts from it.
   const [onHand, setOnHand] = useState<number | null>(null);
@@ -77,7 +81,7 @@ export function CompostingContent() {
               {onHand === null ? "—" : <AnimatedNumber value={`${onHand} sack${onHand === 1 ? "" : "s"}`} duration={500} />}
             </p>
           </div>
-          {canControl ? (
+          {canControl && activeTab === "simulation" ? (
             <Button onClick={() => setCreating((v) => !v)} className="h-10 gap-2">
               <Plus className="size-4" /> New test batch
             </Button>
@@ -85,102 +89,253 @@ export function CompostingContent() {
         </div>
       </div>
 
-      <SimControls />
+      <div className="flex w-fit rounded-lg bg-secondary p-0.5" role="tablist" aria-label="Composting data mode">
+        {([
+          ["simulation", "Simulation"],
+          ["live", "Live monitoring"],
+        ] as const).map(([tab, label]) => (
+          <button
+            key={tab}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab}
+            onClick={() => setActiveTab(tab)}
+            className={cn(
+              "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+              activeTab === tab ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
 
-      {creating && canControl ? (
-        <CreateBatchForm
-          operator={user?.name ?? "Operator"}
-          onHand={onHand}
-          onDone={(id, remaining) => {
-            setCreating(false);
-            if (id) setActiveId(id);
-            if (remaining !== undefined) setOnHand(remaining);
-            else refreshStock();
-          }}
-        />
+      {activeTab === "live" ? (
+        <LiveCompostMonitoring />
+      ) : (
+        <>
+          <SimControls />
+
+          {creating && canControl ? (
+            <CreateBatchForm
+              operator={user?.name ?? "Operator"}
+              onHand={onHand}
+              onDone={(id, remaining) => {
+                setCreating(false);
+                if (id) setActiveId(id);
+                if (remaining !== undefined) setOnHand(remaining);
+                else refreshStock();
+              }}
+            />
+          ) : null}
+
+          {active ? <BatchTracker batch={active} clock={s.clock} canControl={canControl} /> : (
+            <div className="rounded-xl border border-dashed py-12 text-center text-muted-foreground">
+              No batches yet. Create a test batch to get started.
+            </div>
+          )}
+
+          <section className="rounded-xl border bg-card p-4 sm:p-6">
+            <h2 className="mb-4 flex items-center gap-2 text-lg font-medium">
+              <History className="size-5" /> Batch history
+            </h2>
+            <ul className="flex flex-col gap-2 lg:hidden">
+              {historyPaged.rows.map((b) => (
+                <RecordCard
+                  key={b.id}
+                  className={b.id === active?.id ? "bg-muted/50" : ""}
+                  title={b.id}
+                  aside={<StageBadge stage={b.stage} />}
+                  fields={[
+                    ["Machine", b.machineId ?? "—"],
+                    ["Recipe", b.recipe],
+                    ["Started", formatSimTime(b.createdAt)],
+                    ["Weight", `${b.weight.toFixed(1)} / ${b.initialWeight} kg`],
+                    ["Sacks", b.sacks ?? "—"],
+                  ]}
+                  footer={
+                    <ActionButton
+                      icon={Eye}
+                      label={b.id === active?.id ? "Viewing" : "View"}
+                      variant="outline"
+                      disabled={b.id === active?.id}
+                      onClick={() => setActiveId(b.id)}
+                    />
+                  }
+                />
+              ))}
+            </ul>
+            <div className="hidden lg:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Batch</TableHead>
+                    <TableHead>Machine</TableHead>
+                    <TableHead>Recipe</TableHead>
+                    <TableHead>Started</TableHead>
+                    <TableHead>Weight (kg)</TableHead>
+                    <TableHead>Stage</TableHead>
+                    <TableHead className="text-right">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {historyPaged.rows.map((b) => (
+                    <TableRow key={b.id} className={b.id === active?.id ? "bg-muted/50" : ""}>
+                      <TableCell className="font-medium">{b.id}</TableCell>
+                      <TableCell>{b.machineId ?? "—"}</TableCell>
+                      <TableCell>{b.recipe}</TableCell>
+                      <TableCell className="text-muted-foreground">{formatSimTime(b.createdAt)}</TableCell>
+                      <TableCell className="tabular-nums">
+                        {b.weight.toFixed(1)} / {b.initialWeight} kg
+                        {b.sacks ? <span className="text-muted-foreground"> · {b.sacks} sack{b.sacks === 1 ? "" : "s"}</span> : null}
+                      </TableCell>
+                      <TableCell><StageBadge stage={b.stage} /></TableCell>
+                      <TableCell className="text-right">
+                        <ActionButton
+                          icon={Eye}
+                          label={b.id === active?.id ? "Viewing" : "View"}
+                          tone="default"
+                          disabled={b.id === active?.id}
+                          onClick={() => setActiveId(b.id)}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+            <TablePager {...historyPaged} />
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
+
+type LiveSensorReading = {
+  deviceId: string;
+  timestamp: string;
+  temperature: number;
+  moisture: number;
+  ec: number;
+  ph: number;
+  nitrogen: number;
+  phosphorus: number;
+  potassium: number;
+};
+
+type LiveAmmoniaReading = {
+  ammonia: number;
+  timestamp: string;
+};
+
+type LatestResponse<T> = {
+  success: boolean;
+  data: T | null;
+};
+
+function LiveCompostMonitoring() {
+  const [sensor, setSensor] = useState<LiveSensorReading | null>(null);
+  const [ammonia, setAmmonia] = useState<LiveAmmoniaReading | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const refresh = useCallback(async () => {
+    try {
+      const [sensorResponse, ammoniaResponse] = await Promise.all([
+        api<LatestResponse<LiveSensorReading>>("/sensor-data/latest"),
+        api<LatestResponse<LiveAmmoniaReading>>("/ammonia/latest"),
+      ]);
+      setSensor(sensorResponse.data);
+      setAmmonia(ammoniaResponse.data);
+      setError("");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
+
+  const readingAge = sensor ? Date.now() - new Date(sensor.timestamp).getTime() : Number.POSITIVE_INFINITY;
+  const online = readingAge <= 30_000;
+  return (
+    <section className="rounded-xl border bg-card p-4 sm:p-6">
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-medium">
+            <Activity className="size-5" /> Live compost sensor readings
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Real device data, refreshed every 5 seconds. Simulation values are not shown here.
+          </p>
+        </div>
+        <span className={cn(
+          "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold",
+          online ? "bg-success/10 text-success" : "bg-muted text-muted-foreground",
+        )}>
+          {online ? <Wifi className="size-3.5" /> : <WifiOff className="size-3.5" />}
+          {online ? "Device online" : "Device offline"}
+        </span>
+      </div>
+
+      {error ? (
+        <p role="alert" className="mb-4 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <AlertCircle className="size-4 shrink-0" /> {error}
+        </p>
       ) : null}
 
-      {active ? <BatchTracker batch={active} clock={s.clock} canControl={canControl} /> : (
-        <div className="rounded-xl border border-dashed py-12 text-center text-muted-foreground">
-          No batches yet. Create a test batch to get started.
+      {loading && !sensor && !ammonia ? (
+        <ListSkeleton rows={3} />
+      ) : (
+        <div className="overflow-x-auto">
+          <Table className="min-w-[1100px]">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Time</TableHead>
+                <TableHead>Event</TableHead>
+                <TableHead>Temp (°C)</TableHead>
+                <TableHead>Weight (kg)</TableHead>
+                <TableHead>Moisture (%)</TableHead>
+                <TableHead>EC (µS/cm)</TableHead>
+                <TableHead>pH</TableHead>
+                <TableHead>N</TableHead>
+                <TableHead>P</TableHead>
+                <TableHead>K</TableHead>
+                <TableHead>Ammonia (ppm)</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <TableRow>
+                <TableCell className="whitespace-nowrap text-muted-foreground">
+                  {sensor ? new Date(sensor.timestamp).toLocaleString() : ammonia ? new Date(ammonia.timestamp).toLocaleString() : "No data"}
+                </TableCell>
+                <TableCell className="font-medium">{sensor ? `Live sensor · ${sensor.deviceId}` : "No sensor reading"}</TableCell>
+                <TableCell className="tabular-nums">{sensor?.temperature ?? "—"}</TableCell>
+                <TableCell className="tabular-nums">—</TableCell>
+                <TableCell className="tabular-nums">{sensor?.moisture ?? "—"}</TableCell>
+                <TableCell className="tabular-nums">{sensor?.ec ?? "—"}</TableCell>
+                <TableCell className="tabular-nums">{sensor?.ph ?? "—"}</TableCell>
+                <TableCell className="tabular-nums">{sensor?.nitrogen ?? "—"}</TableCell>
+                <TableCell className="tabular-nums">{sensor?.phosphorus ?? "—"}</TableCell>
+                <TableCell className="tabular-nums">{sensor?.potassium ?? "—"}</TableCell>
+                <TableCell className="tabular-nums">{ammonia?.ammonia ?? "—"}</TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
         </div>
       )}
-
-      {/* HISTORY */}
-      <section className="rounded-xl border bg-card p-4 sm:p-6">
-        <h2 className="mb-4 flex items-center gap-2 text-lg font-medium">
-          <History className="size-5" /> Batch history
-        </h2>
-        <ul className="flex flex-col gap-2 lg:hidden">
-          {historyPaged.rows.map((b) => (
-            <RecordCard
-              key={b.id}
-              className={b.id === active?.id ? "bg-muted/50" : ""}
-              title={b.id}
-              aside={<StageBadge stage={b.stage} />}
-              fields={[
-                ["Machine", b.machineId ?? "—"],
-                ["Recipe", b.recipe],
-                ["Started", formatSimTime(b.createdAt)],
-                ["Weight", `${b.weight.toFixed(1)} / ${b.initialWeight} kg`],
-                ["Sacks", b.sacks ?? "—"],
-              ]}
-              footer={
-                <ActionButton
-                  icon={Eye}
-                  label={b.id === active?.id ? "Viewing" : "View"}
-                  variant="outline"
-                  disabled={b.id === active?.id}
-                  onClick={() => setActiveId(b.id)}
-                />
-              }
-            />
-          ))}
-        </ul>
-        <div className="hidden lg:block">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Batch</TableHead>
-              <TableHead>Machine</TableHead>
-              <TableHead>Recipe</TableHead>
-              <TableHead>Started</TableHead>
-              <TableHead>Weight (kg)</TableHead>
-              <TableHead>Stage</TableHead>
-              <TableHead className="text-right">Action</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {historyPaged.rows.map((b) => (
-              <TableRow key={b.id} className={b.id === active?.id ? "bg-muted/50" : ""}>
-                <TableCell className="font-medium">{b.id}</TableCell>
-                <TableCell>{b.machineId ?? "—"}</TableCell>
-                <TableCell>{b.recipe}</TableCell>
-                <TableCell className="text-muted-foreground">{formatSimTime(b.createdAt)}</TableCell>
-                <TableCell className="tabular-nums">
-                  {b.weight.toFixed(1)} / {b.initialWeight} kg
-                  {b.sacks ? <span className="text-muted-foreground"> · {b.sacks} sack{b.sacks === 1 ? "" : "s"}</span> : null}
-                </TableCell>
-                <TableCell>
-                  <StageBadge stage={b.stage} />
-                </TableCell>
-                <TableCell className="text-right">
-                  <ActionButton
-                    icon={Eye}
-                    label={b.id === active?.id ? "Viewing" : "View"}
-                    tone="default"
-                    disabled={b.id === active?.id}
-                    onClick={() => setActiveId(b.id)}
-                  />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        </div>
-        <TablePager {...historyPaged} />
-      </section>
-    </div>
+      {!loading && !sensor && !ammonia && !error ? (
+        <p className="mt-4 text-sm text-muted-foreground">No live sensor readings have been received yet.</p>
+      ) : null}
+    </section>
   );
 }
 
@@ -463,52 +618,41 @@ function BatchTracker({ batch, clock, canControl }: { batch: SimBatch; clock: nu
         <h3 className="mb-3 flex items-center gap-2 font-medium">
           <Activity className="size-4" /> Environmental logs
         </h3>
-        <ul className="flex flex-col gap-2 lg:hidden">
-          {logsPaged.rows.map((log, i) => (
-            <RecordCard
-              key={`${log.t}-${i}`}
-              title={log.event}
-              aside={formatSimTime(log.t)}
-              fields={[
-                ["Temp (°C)", log.temp?.toFixed(1) ?? "—"],
-                ["Weight (kg)", log.weight?.toFixed(1) ?? "—"],
-                ["Moisture (%)", log.moisture?.toFixed(1) ?? "—"],
-                ["N (%)", log.n?.toFixed(2) ?? "—"],
-                ["P (%)", log.p?.toFixed(2) ?? "—"],
-                ["K (%)", log.k?.toFixed(2) ?? "—"],
-              ]}
-            />
-          ))}
-        </ul>
-        <div className="hidden lg:block">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Sim time</TableHead>
-              <TableHead>Event</TableHead>
-              <TableHead>Temp (°C)</TableHead>
-              <TableHead>Weight (kg)</TableHead>
-              <TableHead>Moisture (%)</TableHead>
-              <TableHead title="Nitrogen, % of dry matter">N (%)</TableHead>
-              <TableHead title="Phosphorus, % of dry matter">P (%)</TableHead>
-              <TableHead title="Potassium, % of dry matter">K (%)</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {logsPaged.rows.map((log, i) => (
-              <TableRow key={`${log.t}-${i}`}>
-                <TableCell className="text-muted-foreground">{formatSimTime(log.t)}</TableCell>
-                <TableCell className={log.event.startsWith("Sensor") ? "text-muted-foreground" : "font-medium"}>{log.event}</TableCell>
-                <TableCell className="tabular-nums">{log.temp?.toFixed(1) ?? "—"}</TableCell>
-                <TableCell className="tabular-nums">{log.weight?.toFixed(1) ?? "—"}</TableCell>
-                <TableCell className="tabular-nums">{log.moisture?.toFixed(1) ?? "—"}</TableCell>
-                <TableCell className="tabular-nums">{log.n?.toFixed(2) ?? "—"}</TableCell>
-                <TableCell className="tabular-nums">{log.p?.toFixed(2) ?? "—"}</TableCell>
-                <TableCell className="tabular-nums">{log.k?.toFixed(2) ?? "—"}</TableCell>
+        <div className="overflow-x-auto">
+          <Table className="min-w-[1100px]">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Time</TableHead>
+                <TableHead>Event</TableHead>
+                <TableHead>Temp (°C)</TableHead>
+                <TableHead>Weight (kg)</TableHead>
+                <TableHead>Moisture (%)</TableHead>
+                <TableHead>EC (µS/cm)</TableHead>
+                <TableHead>pH</TableHead>
+                <TableHead title="Nitrogen, % of dry matter">N</TableHead>
+                <TableHead title="Phosphorus, % of dry matter">P</TableHead>
+                <TableHead title="Potassium, % of dry matter">K</TableHead>
+                <TableHead>Ammonia (ppm)</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {logsPaged.rows.map((log, i) => (
+                <TableRow key={`${log.t}-${i}`}>
+                  <TableCell className="text-muted-foreground">{formatSimTime(log.t)}</TableCell>
+                  <TableCell className={log.event.startsWith("Sensor") ? "text-muted-foreground" : "font-medium"}>{log.event}</TableCell>
+                  <TableCell className="tabular-nums">{log.temp?.toFixed(1) ?? "—"}</TableCell>
+                  <TableCell className="tabular-nums">{log.weight?.toFixed(1) ?? "—"}</TableCell>
+                  <TableCell className="tabular-nums">{log.moisture?.toFixed(1) ?? "—"}</TableCell>
+                  <TableCell className="tabular-nums">{log.ec?.toFixed(0) ?? "—"}</TableCell>
+                  <TableCell className="tabular-nums">{log.ph?.toFixed(1) ?? "—"}</TableCell>
+                  <TableCell className="tabular-nums">{log.n?.toFixed(2) ?? "—"}</TableCell>
+                  <TableCell className="tabular-nums">{log.p?.toFixed(2) ?? "—"}</TableCell>
+                  <TableCell className="tabular-nums">{log.k?.toFixed(2) ?? "—"}</TableCell>
+                  <TableCell className="tabular-nums">{log.ammonia?.toFixed(1) ?? "—"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </div>
         <TablePager {...logsPaged} />
       </div>
