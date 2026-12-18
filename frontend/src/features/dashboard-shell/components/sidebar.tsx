@@ -168,11 +168,22 @@ type NavGroupConfig = {
   items: { value: string; label: string; href: string }[];
   isSection: (pathname: string) => boolean;
   activeItem: (pathname: string) => string | null;
+  /** Where the row goes when there is no overview page. */
+  defaultHref?: string;
+  /** Show the sub-pages inline without a chevron toggle. */
+  alwaysOpen?: boolean;
+  /** Label used by the collapsed icon menu. */
+  menuLabel?: string;
 };
 
 const navGroups: Record<string, NavGroupConfig> = {
   [SUPPLIER_HREF]: {
-    overview: true,
+    // Clicking the Contributor row opens the shop data directly. The category
+    // overview is available as the first entry in the inline submenu.
+    overview: false,
+    defaultHref: "/suppliers/enrolled",
+    alwaysOpen: true,
+    menuLabel: "Overview",
     items: supplierTabs,
     isSection: isSupplierSection,
     activeItem: getActiveSupplierTab,
@@ -210,8 +221,11 @@ function NavGroup({
   const isOverview = group.overview && pathname === item.href;
   const inSection = group.isSection(pathname);
   const isCollapsed = state === "collapsed" && !isMobile;
-  const linkHref = group.overview ? item.href : (items[0]?.href ?? item.href);
+  const linkHref = group.overview
+    ? item.href
+    : (group.defaultHref ?? items[0]?.href ?? item.href);
   const [open, setOpen] = useState(inSection);
+  const showSubPages = group.alwaysOpen || open;
 
   useEffect(() => {
     if (inSection) setOpen(true);
@@ -243,7 +257,7 @@ function NavGroup({
           >
             <DropdownMenuGroup>
               <DropdownMenuLabel className="font-normal text-muted-foreground">
-                {item.name}
+                {group.menuLabel ?? item.name}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
             </DropdownMenuGroup>
@@ -284,7 +298,8 @@ function NavGroup({
             aria-current={isOverview ? "page" : undefined}
             onClick={closeMobile}
             className={cn(
-              "group/nav flex h-12 w-full items-center gap-2.5 overflow-hidden rounded-xl py-2.5 pr-11 pl-3 text-muted-foreground hover:text-foreground",
+              "group/nav flex h-12 w-full items-center gap-2.5 overflow-hidden rounded-xl py-2.5 pl-3 text-muted-foreground hover:text-foreground",
+              group.alwaysOpen ? "pr-3" : "pr-11",
               "transition-[width,padding] ease-linear",
               inSection && "text-primary",
               "aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-primary aria-[current=page]:[filter:var(--shadow-sidebar-item)]",
@@ -296,21 +311,23 @@ function NavGroup({
         <span className="truncate text-base">{item.name}</span>
       </SidebarMenuButton>
 
-      <button
-        type="button"
-        aria-label={
-          open ? `Collapse ${item.name} menu` : `Expand ${item.name} menu`
-        }
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="absolute top-2 right-2 flex size-8 items-center justify-center rounded-lg text-muted-foreground outline-hidden hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
-      >
-        <ChevronDown
-          className={cn("size-4 transition-transform", open && "rotate-180")}
-        />
-      </button>
+      {group.alwaysOpen ? null : (
+        <button
+          type="button"
+          aria-label={
+            open ? `Collapse ${item.name} menu` : `Expand ${item.name} menu`
+          }
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className="absolute top-2 right-2 flex size-8 items-center justify-center rounded-lg text-muted-foreground outline-hidden hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+        >
+          <ChevronDown
+            className={cn("size-4 transition-transform", open && "rotate-180")}
+          />
+        </button>
+      )}
 
-      {open ? (
+      {showSubPages ? (
         <ul className="mx-3.5 mt-1 flex min-w-0 flex-col gap-1 border-l border-sidebar-border px-2.5 py-0.5">
           {items.map((sub) => (
             <li key={sub.value}>

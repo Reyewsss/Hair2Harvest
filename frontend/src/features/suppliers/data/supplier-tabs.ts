@@ -32,6 +32,7 @@ export const supplierSectionMeta: Record<
 };
 
 export const supplierTabs = [
+  { value: "overview", label: "Overview", href: "/suppliers" },
   { value: "enrolled", label: "Enrolled shops", href: "/suppliers/enrolled" },
   { value: "candidates", label: "Candidates", href: "/suppliers/candidates" },
   { value: "rejected", label: "Rejected", href: "/suppliers/rejected" },
