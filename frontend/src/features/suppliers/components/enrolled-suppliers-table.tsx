@@ -23,12 +23,14 @@ import { SupplierLink } from "./supplier-link";
 
 export function EnrolledSuppliersTable({
   shops,
+  total,
   filtered,
   canEdit,
   pending,
   onArchive,
 }: {
   shops: Supplier[];
+  total: number;
   filtered: boolean;
   canEdit: boolean;
   pending: Record<string, string>;
@@ -38,9 +40,10 @@ export function EnrolledSuppliersTable({
     <>
       <SectionHeading
         title="Enrolled shops"
-        count={shops.length}
+        count={total}
         note="Approved partners. Pickups can be scheduled for these shops."
       />
+      <div className="max-h-[58vh] min-h-0 overflow-auto rounded-lg border border-border">
       <Table className="min-w-215">
         <colgroup>
           <col className="w-[16%]" />
@@ -52,7 +55,7 @@ export function EnrolledSuppliersTable({
           <col className="w-[8%]" />
           <col className="w-[10%]" />
         </colgroup>
-        <TableHeader>
+        <TableHeader className="sticky top-0 z-10 bg-background">
           <TableRow>
             <TableHead>Shop</TableHead>
             <TableHead>Owner</TableHead>
@@ -133,6 +136,7 @@ export function EnrolledSuppliersTable({
           )}
         </TableBody>
       </Table>
+      </div>
     </>
   );
 }

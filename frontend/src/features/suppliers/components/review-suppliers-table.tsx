@@ -29,6 +29,7 @@ const sourceLabel = (s: Supplier) =>
 /** Table shared by the Candidates and Rejected section pages. */
 export function ReviewSuppliersTable({
   shops,
+  total,
   kind,
   title,
   note,
@@ -42,6 +43,7 @@ export function ReviewSuppliersTable({
   empty,
 }: {
   shops: Supplier[];
+  total: number;
   kind: "candidate" | "rejected";
   title: string;
   note: string;
@@ -56,7 +58,8 @@ export function ReviewSuppliersTable({
 }) {
   return (
     <>
-      <SectionHeading title={title} count={shops.length} note={note} icon={icon} />
+      <SectionHeading title={title} count={total} note={note} icon={icon} />
+      <div className="max-h-[58vh] min-h-0 overflow-auto rounded-lg border border-border">
       <Table className="min-w-215">
         <colgroup>
           <col className="w-[18%]" />
@@ -67,7 +70,7 @@ export function ReviewSuppliersTable({
           <col className="w-[13%]" />
           <col className="w-[13%]" />
         </colgroup>
-        <TableHeader>
+        <TableHeader className="sticky top-0 z-10 bg-background">
           <TableRow>
             <TableHead>Shop</TableHead>
             <TableHead>Owner</TableHead>
@@ -188,6 +191,7 @@ export function ReviewSuppliersTable({
           )}
         </TableBody>
       </Table>
+      </div>
     </>
   );
 }

@@ -19,6 +19,7 @@ import { SupplierLink } from "./supplier-link";
 
 export function ArchivedSuppliersTable({
   shops,
+  total,
   filtered,
   canEdit,
   canDelete,
@@ -27,6 +28,7 @@ export function ArchivedSuppliersTable({
   onDelete,
 }: {
   shops: Supplier[];
+  total: number;
   filtered: boolean;
   canEdit: boolean;
   canDelete: boolean;
@@ -39,9 +41,10 @@ export function ArchivedSuppliersTable({
       <SectionHeading
         icon={<Archive className="size-5 text-muted-foreground" />}
         title="Archived"
-        count={shops.length}
+        count={total}
         note="Removed from the lists above. Restore them or delete them for good."
       />
+      <div className="max-h-[58vh] min-h-0 overflow-auto rounded-lg border border-border">
       <Table className="min-w-215">
         <colgroup>
           <col className="w-[22%]" />
@@ -51,7 +54,7 @@ export function ArchivedSuppliersTable({
           <col className="w-[12%]" />
           <col className="w-[14%]" />
         </colgroup>
-        <TableHeader>
+        <TableHeader className="sticky top-0 z-10 bg-background">
           <TableRow>
             <TableHead>Shop</TableHead>
             <TableHead>Owner</TableHead>
@@ -124,6 +127,7 @@ export function ArchivedSuppliersTable({
           )}
         </TableBody>
       </Table>
+      </div>
     </>
   );
 }

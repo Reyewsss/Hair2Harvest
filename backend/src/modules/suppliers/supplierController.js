@@ -43,12 +43,25 @@ const OUTSIDE_PH_MESSAGE = "The map pin must be inside the Philippines.";
 
 /* ─── LIST / GET ─────────────────────────────────────────────────────── */
 
+// Contributor pages use these mutually exclusive buckets. The frontend maps
+// backend status "approved" -> Enrolled and "pending" -> Candidate.
+const CATEGORY_FILTERS = {
+  enrolled: { status: "approved", archivedAt: null },
+  candidates: { status: "pending", archivedAt: null },
+  rejected: { status: "rejected", archivedAt: null },
+  archived: { archivedAt: { $ne: null } },
+};
+
+const categoryFilter = (category) => CATEGORY_FILTERS[category] ?? {};
+
 export async function listSuppliers(req, res) {
   try {
-    const { search, status, page = 1, limit = 100 } = req.query;
-    const filter = {};
+    const { search, status, category, barangay, frequency, page = 1, limit = 100 } = req.query;
+    const filter = { ...categoryFilter(category) };
 
     if (status) filter.status = status;
+    if (barangay) filter.barangay = barangay;
+    if (frequency) filter.pickupFrequency = frequency;
     if (search) {
       const pattern = new RegExp(escapeRegex(search), "i");
       filter.$or = [
@@ -78,6 +91,21 @@ export async function listSuppliers(req, res) {
   } catch (error) {
     console.error("Error listing suppliers:", error);
     res.status(500).json({ success: false, message: "We couldn't load the shops. Please try again." });
+  }
+}
+
+/** Sidebar badges: one cheap query per Contributor bucket. */
+export async function supplierCounts(_req, res) {
+  try {
+    const entries = Object.entries(CATEGORY_FILTERS);
+    const values = await Promise.all(
+      entries.map(([, filter]) => Supplier.countDocuments(filter)),
+    );
+    const counts = Object.fromEntries(entries.map(([key], i) => [key, values[i]]));
+    res.status(200).json({ success: true, counts });
+  } catch (error) {
+    console.error("Error counting suppliers:", error);
+    res.status(500).json({ success: false, message: "We couldn't count the shops." });
   }
 }
 

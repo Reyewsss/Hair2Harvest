@@ -97,6 +97,9 @@ supplierSchema.pre("save", function () {
 });
 
 supplierSchema.index({ status: 1, createdAt: -1 });
+supplierSchema.index({ archivedAt: 1, status: 1 });
+supplierSchema.index({ barangay: 1, status: 1 });
+supplierSchema.index({ pickupFrequency: 1, status: 1 });
 
 const Supplier = mongoose.model("Supplier", supplierSchema);
 

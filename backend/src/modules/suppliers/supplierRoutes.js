@@ -8,6 +8,7 @@ import {
   getSupplier,
   getConsentDocument,
   listSuppliers,
+  supplierCounts,
   reviewSupplier,
   updateSupplier
 } from "./supplierController.js";
@@ -41,6 +42,7 @@ router.patch("/pickups/:id", edit, updatePickup);
 router.delete("/pickups/:id", edit, deletePickup);
 router.get("/pickups/supplier/:supplierId", getSupplierPickups);
 
+router.get("/counts", supplierCounts);
 router.get("/", listSuppliers);
 // Signed consent forms are personal data: only people who manage suppliers can open them.
 router.get("/:id/consent", edit, getConsentDocument);

@@ -29,6 +29,10 @@ export function useSupplierActions() {
   const canApprove = useCan("suppliers:approve");
   const canDelete = user?.role === "superadmin";
 
+  // Paged tables and sidebar badges listen for this so they refresh after writes.
+  const notifyChanged = () =>
+    window.dispatchEvent(new Event("suppliers:changed"));
+
   const [registering, setRegistering] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   // shop id -> the action running on it; drives the per-row spinner
@@ -49,9 +53,11 @@ export function useSupplierActions() {
 
   const review =
     (s: Supplier) => (status: "approved" | "rejected", remarks?: string) =>
-      track(s.id, status === "approved" ? "approve" : "reject", () =>
-        reviewSupplier(s.id, status, remarks),
-      );
+      track(s.id, status === "approved" ? "approve" : "reject", async () => {
+        const updated = await reviewSupplier(s.id, status, remarks);
+        notifyChanged();
+        return updated;
+      });
 
   const handleRegister = async (formData: FormData) => {
     const shopName = String(formData.get("shopName") ?? "").trim();
@@ -109,6 +115,7 @@ export function useSupplierActions() {
     setSubmitting(true);
     try {
       await addSupplier(formData);
+      notifyChanged();
       setRegistering(false);
       showResult({
         type: "created",
@@ -149,6 +156,7 @@ export function useSupplierActions() {
         track(id, "archive", async () => {
           try {
             const count = await archiveSupplier(id);
+            notifyChanged();
             showResult({
               type: "archived",
               title: count
@@ -170,6 +178,7 @@ export function useSupplierActions() {
     track(id, "restore", async () => {
       try {
         await restoreSupplier(id);
+        notifyChanged();
         showResult({ type: "restored", title: `${name} restored` });
       } catch (error: any) {
         showResult({
@@ -191,6 +200,7 @@ export function useSupplierActions() {
         track(id, "delete", async () => {
           try {
             await deleteSupplier(id);
+            notifyChanged();
             showResult({
               type: "deleted",
               title: "Shop removed",

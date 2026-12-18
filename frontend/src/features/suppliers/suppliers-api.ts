@@ -62,6 +62,37 @@ export const suppliersApi = {
     return res.suppliers.map(mapBackendToFrontend);
   },
 
+  /** Paginated Contributor list. The backend owns filtering and counting. */
+  listPaged: async (params: {
+    category: string;
+    page: number;
+    limit: number;
+    search: string;
+    frequency: string;
+    barangay: string;
+  }) => {
+    const query = new URLSearchParams({
+      category: params.category,
+      page: String(params.page),
+      limit: String(params.limit),
+    });
+    if (params.search) query.set("search", params.search);
+    if (params.frequency !== "all") query.set("frequency", params.frequency);
+    if (params.barangay !== "all") query.set("barangay", params.barangay);
+    const res = await api<{ suppliers: any[]; total: number }>(
+      `/suppliers?${query}`,
+    );
+    return {
+      suppliers: res.suppliers.map(mapBackendToFrontend),
+      total: res.total,
+    };
+  },
+
+  counts: () =>
+    api<{ counts: Record<string, number> }>("/suppliers/counts").then(
+      (r) => r.counts,
+    ),
+
   get: async (id: string) => {
     const res = await api<{ supplier: any }>(`/suppliers/${id}`);
     return mapBackendToFrontend(res.supplier);

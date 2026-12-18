@@ -8,14 +8,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
-import { PageSkeleton } from "@/shared/ui/page-skeleton";
 import { DashboardLink } from "@/features/dashboard-shell/components/navigation";
 import {
   supplierSectionMeta,
   type SupplierSection,
 } from "../data/supplier-tabs";
-import { useSuppliers } from "../store/suppliers-store";
 import { useSupplierActions } from "../store/use-supplier-actions";
+import { useSupplierCounts } from "../store/use-supplier-counts";
 import { SupplierRegistrationDrawer } from "../components/supplier-registration-drawer";
 
 const sectionIcons: Record<SupplierSection, LucideIcon> = {
@@ -34,7 +33,7 @@ const sectionOrder: SupplierSection[] = [
 
 /** /suppliers is now the category menu for the Contributor section pages. */
 export function SuppliersLandingPage() {
-  const { suppliers, archivedSuppliers, loading } = useSuppliers();
+  const liveCounts = useSupplierCounts();
   const {
     canEdit,
     registering,
@@ -44,17 +43,15 @@ export function SuppliersLandingPage() {
   } = useSupplierActions();
 
   const counts: Record<SupplierSection, number> = {
-    enrolled: suppliers.filter((s) => s.status === "enrolled").length,
-    candidates: suppliers.filter(
-      (s) => s.status !== "enrolled" && s.review !== "rejected",
-    ).length,
-    rejected: suppliers.filter(
-      (s) => s.status !== "enrolled" && s.review === "rejected",
-    ).length,
-    archived: archivedSuppliers.length,
+    enrolled: liveCounts.enrolled ?? 0,
+    candidates: liveCounts.candidates ?? 0,
+    rejected: liveCounts.rejected ?? 0,
+    archived: liveCounts.archived ?? 0,
   };
-
-  if (loading) return <PageSkeleton variant="cards" />;
+  const grandTotal = Object.values(liveCounts).reduce(
+    (sum, value) => sum + value,
+    0,
+  );
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-4">
@@ -75,6 +72,20 @@ export function SuppliersLandingPage() {
             Register New Shop
           </Button>
         )}
+      </div>
+
+      <div className="flex items-center justify-between gap-4 rounded-xl border bg-card px-5 py-4">
+        <div className="space-y-1">
+          <p className="text-sm font-medium text-muted-foreground">
+            Total of everything
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Enrolled, candidates, rejected, and archived shops.
+          </p>
+        </div>
+        <span className="text-3xl font-semibold tabular-nums text-primary">
+          {grandTotal}
+        </span>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">

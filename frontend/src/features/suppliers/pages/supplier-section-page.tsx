@@ -1,14 +1,12 @@
-import { useMemo, useState } from "react";
-import { Plus, ShieldCheck, X } from "lucide-react";
-import { Button } from "@/shared/ui/button";
+import { useEffect, useState } from "react";
+import { ShieldCheck, X } from "lucide-react";
 import { PageSkeleton } from "@/shared/ui/page-skeleton";
 import { DashboardLink } from "@/features/dashboard-shell/components/navigation";
-import { displayName, type Supplier } from "../data/suppliers-data";
 import {
   supplierSectionMeta,
   type SupplierSection,
 } from "../data/supplier-tabs";
-import { useSuppliers } from "../store/suppliers-store";
+import { usePagedSuppliers } from "../store/use-paged-suppliers";
 import { useSupplierActions } from "../store/use-supplier-actions";
 import { ArchivedSuppliersTable } from "../components/archived-suppliers-table";
 import { EnrolledSuppliersTable } from "../components/enrolled-suppliers-table";
@@ -17,24 +15,19 @@ import {
   type FrequencyFilter,
   type View,
 } from "../components/supplier-filters-bar";
+import { SupplierPagination } from "../components/supplier-pagination";
 import { SupplierPinMap } from "../components/supplier-map";
 import { ReviewSuppliersTable } from "../components/review-suppliers-table";
-import { SupplierRegistrationDrawer } from "../components/supplier-registration-drawer";
 import { approveShop, rejectShop } from "../components/review-panel";
 
 /** Shared shell for each dedicated Contributor section page. */
 export function SupplierSectionPage({ section }: { section: SupplierSection }) {
-  const { suppliers, archivedSuppliers, loading } = useSuppliers();
   const {
     canEdit,
     canApprove,
     canDelete,
     pending,
-    registering,
-    setRegistering,
-    submitting,
     review,
-    handleRegister,
     handleArchive,
     handleRestore,
     handleDelete,
@@ -43,27 +36,22 @@ export function SupplierSectionPage({ section }: { section: SupplierSection }) {
   const [search, setSearch] = useState("");
   const [frequency, setFrequency] = useState<FrequencyFilter>("all");
   const [view, setView] = useState<View>("list");
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(25);
 
-  const matches = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return (s: Supplier) =>
-      (frequency === "all" || s.frequency === frequency) &&
-      (query === "" ||
-        s.shopName.toLowerCase().includes(query) ||
-        displayName(s).toLowerCase().includes(query) ||
-        (s.street || "").toLowerCase().includes(query) ||
-        Boolean(s.unit && s.unit.toLowerCase().includes(query)));
-  }, [search, frequency]);
+  useEffect(() => {
+    setPage(1);
+  }, [search, frequency, section]);
 
-  const rows = useMemo(() => suppliers.filter(matches), [suppliers, matches]);
-  const archivedRows = archivedSuppliers.filter(matches);
-  const enrolled = rows.filter((s) => s.status === "enrolled");
-  const candidates = rows.filter(
-    (s) => s.status !== "enrolled" && s.review !== "rejected",
-  );
-  const rejected = rows.filter(
-    (s) => s.status !== "enrolled" && s.review === "rejected",
-  );
+  const { suppliers: rows, total, loading } = usePagedSuppliers({
+    category: section,
+    page,
+    limit,
+    search,
+    frequency,
+    barangay: "all",
+  });
+
   const filtered = search.trim() !== "" || frequency !== "all";
 
   if (loading) return <PageSkeleton variant="table" />;
@@ -83,16 +71,6 @@ export function SupplierSectionPage({ section }: { section: SupplierSection }) {
             ← All contributor sections
           </DashboardLink>
         </div>
-        {canEdit && (
-          <Button
-            type="button"
-            className="h-10 gap-2 px-3.5"
-            onClick={() => setRegistering(true)}
-          >
-            <Plus className="size-4" />
-            Register New Shop
-          </Button>
-        )}
       </div>
 
       <div className="flex flex-col gap-5">
@@ -109,7 +87,8 @@ export function SupplierSectionPage({ section }: { section: SupplierSection }) {
           <SupplierPinMap suppliers={rows} />
         ) : section === "enrolled" ? (
           <EnrolledSuppliersTable
-            shops={enrolled}
+            shops={rows}
+            total={total}
             filtered={filtered}
             canEdit={canEdit}
             pending={pending}
@@ -117,7 +96,8 @@ export function SupplierSectionPage({ section }: { section: SupplierSection }) {
           />
         ) : section === "candidates" ? (
           <ReviewSuppliersTable
-            shops={candidates}
+            shops={rows}
+            total={total}
             kind="candidate"
             title="Candidates"
             note={supplierSectionMeta.candidates.note}
@@ -136,7 +116,8 @@ export function SupplierSectionPage({ section }: { section: SupplierSection }) {
           />
         ) : section === "rejected" ? (
           <ReviewSuppliersTable
-            shops={rejected}
+            shops={rows}
+            total={total}
             kind="rejected"
             title="Rejected"
             note={supplierSectionMeta.rejected.note}
@@ -155,7 +136,8 @@ export function SupplierSectionPage({ section }: { section: SupplierSection }) {
           />
         ) : (
           <ArchivedSuppliersTable
-            shops={archivedRows}
+            shops={rows}
+            total={total}
             filtered={filtered}
             canEdit={canEdit}
             canDelete={canDelete}
@@ -165,18 +147,14 @@ export function SupplierSectionPage({ section }: { section: SupplierSection }) {
           />
         )}
 
-        <p className="text-sm text-muted-foreground">
-          Showing {rows.length} of {suppliers.length} shop
-          {suppliers.length === 1 ? "" : "s"}
-        </p>
+        <SupplierPagination
+          page={page}
+          limit={limit}
+          total={total}
+          onPageChange={setPage}
+          onLimitChange={setLimit}
+        />
       </div>
-
-      <SupplierRegistrationDrawer
-        open={registering}
-        busy={submitting}
-        onClose={() => setRegistering(false)}
-        onSubmit={handleRegister}
-      />
     </div>
   );
 }

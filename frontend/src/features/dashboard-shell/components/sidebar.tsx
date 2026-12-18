@@ -53,6 +53,7 @@ import { cn } from "@/lib/utils";
 import { confirm } from "@/shared/ui/modal";
 // Adjust this path if your accounts feature lives somewhere else.
 import { accountsApi } from "@/features/accounts/accounts-api";
+import { useSupplierCounts } from "@/features/suppliers/store/use-supplier-counts";
 
 const dropdownTriggerClassName =
   "peer/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm ring-sidebar-ring outline-hidden transition-[width,height,padding] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0";
@@ -165,24 +166,23 @@ function NavItem({ item }: { item: NavigationItem }) {
 // overview: false -> the row links to the first sub-page (there is no overview page).
 type NavGroupConfig = {
   overview: boolean;
-  items: { value: string; label: string; href: string }[];
+  items: { value: string; label: string; href: string; count?: number }[];
   isSection: (pathname: string) => boolean;
   activeItem: (pathname: string) => string | null;
   /** Where the row goes when there is no overview page. */
   defaultHref?: string;
-  /** Show the sub-pages inline without a chevron toggle. */
-  alwaysOpen?: boolean;
+  /** Clicking the row itself opens/closes the dropdown instead of navigating. */
+  toggleOnRowClick?: boolean;
   /** Label used by the collapsed icon menu. */
   menuLabel?: string;
 };
 
 const navGroups: Record<string, NavGroupConfig> = {
   [SUPPLIER_HREF]: {
-    // Clicking the Contributor row opens the shop data directly. The category
-    // overview is available as the first entry in the inline submenu.
+    // Clicking the Contributor row (or its arrow) opens the dropdown.
+    // Overview is the first entry; the other entries are separate pages.
     overview: false,
-    defaultHref: "/suppliers/enrolled",
-    alwaysOpen: true,
+    toggleOnRowClick: true,
     menuLabel: "Overview",
     items: supplierTabs,
     isSection: isSupplierSection,
@@ -214,8 +214,25 @@ function NavGroup({
   const { state, isMobile, setOpenMobile } = useSidebar();
   const activeItem = group.activeItem(pathname);
   const { user } = useAuth();
-  // Sub-pages the signed-in role may open (interns lose Schedule, Tracking and Rejected).
-  const items = group.items.filter(
+  const supplierCounts = useSupplierCounts();
+  const totalSuppliers = Object.values(supplierCounts).reduce(
+    (sum, value) => sum + value,
+    0,
+  );
+  // Contributor entries carry live record counts; other groups keep their labels.
+  const withCounts = group.items.map((sub) =>
+    item.href === SUPPLIER_HREF
+      ? {
+          ...sub,
+          count:
+            sub.value === "overview"
+              ? totalSuppliers
+              : supplierCounts[sub.value],
+        }
+      : sub,
+  );
+  // Sub-pages the signed-in role may open.
+  const items = withCounts.filter(
     (sub) => !user || canAccessPath(user.role, sub.href),
   );
   const isOverview = group.overview && pathname === item.href;
@@ -225,7 +242,14 @@ function NavGroup({
     ? item.href
     : (group.defaultHref ?? items[0]?.href ?? item.href);
   const [open, setOpen] = useState(inSection);
-  const showSubPages = group.alwaysOpen || open;
+  const showSubPages = open;
+  const rowClass = cn(
+    "group/nav flex h-12 w-full items-center gap-2.5 overflow-hidden rounded-xl py-2.5 pl-3 text-muted-foreground hover:text-foreground",
+    "transition-[width,padding] ease-linear",
+    "pr-11",
+    inSection && "text-primary",
+    "aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-primary aria-[current=page]:[filter:var(--shadow-sidebar-item)]",
+  );
 
   useEffect(() => {
     if (inSection) setOpen(true);
@@ -277,7 +301,12 @@ function NavGroup({
                 )}
                 render={<DashboardLink href={sub.href} />}
               >
-                {sub.label}
+                <span className="truncate">{sub.label}</span>
+                {typeof sub.count === "number" ? (
+                  <span className="ml-auto rounded-md bg-foreground/10 px-1.5 py-0.5 text-xs tabular-nums text-foreground">
+                    {sub.count}
+                  </span>
+                ) : null}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
@@ -293,39 +322,40 @@ function NavGroup({
         tooltip={item.name}
         className="h-auto [&_svg]:size-5"
         render={
-          <DashboardLink
-            href={linkHref}
-            aria-current={isOverview ? "page" : undefined}
-            onClick={closeMobile}
-            className={cn(
-              "group/nav flex h-12 w-full items-center gap-2.5 overflow-hidden rounded-xl py-2.5 pl-3 text-muted-foreground hover:text-foreground",
-              group.alwaysOpen ? "pr-3" : "pr-11",
-              "transition-[width,padding] ease-linear",
-              inSection && "text-primary",
-              "aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-primary aria-[current=page]:[filter:var(--shadow-sidebar-item)]",
-            )}
-          />
+          group.toggleOnRowClick ? (
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpen((value) => !value)}
+              className={rowClass}
+            />
+          ) : (
+            <DashboardLink
+              href={linkHref}
+              aria-current={isOverview ? "page" : undefined}
+              onClick={closeMobile}
+              className={rowClass}
+            />
+          )
         }
       >
         <item.icon className="size-5" />
         <span className="truncate text-base">{item.name}</span>
       </SidebarMenuButton>
 
-      {group.alwaysOpen ? null : (
-        <button
-          type="button"
-          aria-label={
-            open ? `Collapse ${item.name} menu` : `Expand ${item.name} menu`
-          }
-          aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
-          className="absolute top-2 right-2 flex size-8 items-center justify-center rounded-lg text-muted-foreground outline-hidden hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
-        >
-          <ChevronDown
-            className={cn("size-4 transition-transform", open && "rotate-180")}
-          />
-        </button>
-      )}
+      <button
+        type="button"
+        aria-label={
+          open ? `Collapse ${item.name} menu` : `Expand ${item.name} menu`
+        }
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="absolute top-2 right-2 flex size-8 items-center justify-center rounded-lg text-muted-foreground outline-hidden hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+      >
+        <ChevronDown
+          className={cn("size-4 transition-transform", open && "rotate-180")}
+        />
+      </button>
 
       {showSubPages ? (
         <ul className="mx-3.5 mt-1 flex min-w-0 flex-col gap-1 border-l border-sidebar-border px-2.5 py-0.5">
@@ -340,7 +370,12 @@ function NavGroup({
                   "aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-primary",
                 )}
               >
-                {sub.label}
+                <span className="truncate">{sub.label}</span>
+                {typeof sub.count === "number" ? (
+                  <span className="ml-auto rounded-md bg-foreground/10 px-1.5 py-0.5 text-xs tabular-nums text-foreground">
+                    {sub.count}
+                  </span>
+                ) : null}
               </DashboardLink>
             </li>
           ))}
