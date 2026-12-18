@@ -54,6 +54,9 @@ export interface SimLog {
   temp: number | null;
   weight: number | null; // kg
   moisture: number | null;
+  ec?: number | null;
+  ph?: number | null;
+  ammonia?: number | null;
   /** Nutrient content, % of dry matter. Absent on logs written before NPK was tracked. */
   n?: number | null;
   p?: number | null;
@@ -162,6 +165,14 @@ const npkAt = (stage: BatchStage, elapsed: number) => {
   return { n: lerp(NPK_START.n, NPK_END.n), p: lerp(NPK_START.p, NPK_END.p), k: lerp(NPK_START.k, NPK_END.k) };
 };
 
+function simulatedSensorMetrics({ n, p, k }: { n: number; p: number; k: number }) {
+  return {
+    ec: Math.round(900 + n * 120 + p * 180 + k * 90),
+    ph: Math.round((6.2 + n * 0.1) * 10) / 10,
+    ammonia: Math.max(0, Math.round(120 - n * 45)),
+  };
+}
+
 /** What a batch is doing right now, for the UI. */
 export type BatchActivity = "waiting-machine" | "paused" | "running" | "sampling-stop" | "done";
 export function batchActivity(b: SimBatch, m: SimMachine | undefined): BatchActivity {
@@ -207,8 +218,24 @@ function seed(): SimState {
     createdAt: started,
     lastSampleAt: now,
     logs: [
-      { t: now - ms(3 * DAY), event: "Stage → composting", temp: 33.1, weight: 60, moisture: 60 },
-      { t: started, event: "Batch created (test)", temp: AMBIENT, weight: 60, moisture: 60 },
+      {
+        t: now - ms(3 * DAY),
+        event: "Stage → composting",
+        temp: 33.1,
+        weight: 60,
+        moisture: 60,
+        ...npkAt("composting", 0),
+        ...simulatedSensorMetrics(npkAt("composting", 0)),
+      },
+      {
+        t: started,
+        event: "Batch created (test)",
+        temp: AMBIENT,
+        weight: 60,
+        moisture: 60,
+        ...npkAt("preparation", 0),
+        ...simulatedSensorMetrics(npkAt("preparation", 0)),
+      },
     ],
   };
   return {
@@ -265,9 +292,18 @@ function load(): SimState {
       const parsed = JSON.parse(raw) as SimState;
       if (parsed?.version === 1) {
         parsed.batches = parsed.batches.map((b) => {
-          if (typeof b.stageElapsed === "number") return b;
-          const stageElapsed = Math.max(0, (parsed.clock - b.stageStartedAt) / 1000);
-          return { ...b, stageElapsed, ...npkAt(b.stage, stageElapsed) };
+          const stageElapsed = typeof b.stageElapsed === "number"
+            ? b.stageElapsed
+            : Math.max(0, (parsed.clock - b.stageStartedAt) / 1000);
+          const logs = b.logs.map((log) => ({
+            ...log,
+            ...simulatedSensorMetrics({ n: log.n ?? b.n, p: log.p ?? b.p, k: log.k ?? b.k }),
+          }));
+          return {
+            ...b,
+            logs,
+            ...(typeof b.stageElapsed === "number" ? {} : { stageElapsed, ...npkAt(b.stage, stageElapsed) }),
+          };
         });
         return parsed;
       }
@@ -358,6 +394,7 @@ function addLog(b: SimBatch, event: string, clock: number): SimBatch {
     n: b.n,
     p: b.p,
     k: b.k,
+    ...simulatedSensorMetrics({ n: b.n, p: b.p, k: b.k }),
   };
   return { ...b, logs: [log, ...b.logs].slice(0, 60) };
 }
@@ -599,6 +636,7 @@ export const sim = {
           weight: input.kg,
           moisture: 60,
           ...npkAt("preparation", 0),
+          ...simulatedSensorMetrics(npkAt("preparation", 0)),
         },
       ],
     };
