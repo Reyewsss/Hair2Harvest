@@ -121,6 +121,79 @@ router.get("/sensor-data/latest", verifyToken, handle(async (_req, res) => {
   });
 }));
 
+router.get("/sensor-data/history", verifyToken, handle(async (req, res) => {
+  const deviceId = process.env.DEVICE_ID || "ESP32-001";
+  const parsedPage = Number.parseInt(req.query.page, 10);
+  const page = Number.isInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+  const pageSize = 10;
+  const filter = { deviceId };
+  const parseDate = (value, name) => {
+    if (value === undefined || value === "") return null;
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      throw Object.assign(new Error(`${name} must be a valid date in YYYY-MM-DD format.`), { status: 400 });
+    }
+    const date = new Date(`${value}T00:00:00.000Z`);
+    if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+      throw Object.assign(new Error(`${name} must be a valid date in YYYY-MM-DD format.`), { status: 400 });
+    }
+    return date;
+  };
+  const startDate = parseDate(req.query.startDate, "startDate");
+  const endDate = parseDate(req.query.endDate, "endDate");
+  if (startDate && endDate && startDate > endDate) {
+    throw Object.assign(new Error("startDate must be on or before endDate."), { status: 400 });
+  }
+  if (startDate || endDate) {
+    filter.timestamp = {};
+    if (startDate) filter.timestamp.$gte = startDate;
+    if (endDate) {
+      const endExclusive = new Date(endDate);
+      endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
+      filter.timestamp.$lt = endExclusive;
+    }
+  }
+
+  const [readings, total] = await Promise.all([
+    SensorReading.find(filter)
+      .sort({ timestamp: -1, _id: -1 })
+      .skip((page - 1) * pageSize)
+      .limit(pageSize)
+      .lean()
+      .exec(),
+    SensorReading.countDocuments(filter).exec(),
+  ]);
+  const ammoniaReadings = readings.length
+    ? await AmmoniaReading.find({
+        deviceId,
+        timestamp: { $in: readings.map((reading) => reading.timestamp) },
+      })
+        .select("timestamp ammonia")
+        .lean()
+        .exec()
+    : [];
+  const ammoniaByTimestamp = new Map(
+    ammoniaReadings.map((reading) => [new Date(reading.timestamp).toISOString(), reading.ammonia]),
+  );
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+
+  return res.json({
+    success: true,
+    data: readings.map((reading) => ({
+      ...reading,
+      timestamp: new Date(reading.timestamp).toISOString(),
+      ammonia: ammoniaByTimestamp.get(new Date(reading.timestamp).toISOString()) ?? null,
+    })),
+    pagination: {
+      page,
+      pageSize,
+      total,
+      totalPages: pages,
+      hasNext: page < pages,
+      hasPrev: page > 1,
+    },
+  });
+}));
+
 router.get("/ammonia/latest", verifyToken, handle(async (_req, res) => {
   const deviceId = process.env.DEVICE_ID || "ESP32-001";
   const latest = await AmmoniaReading.findOne({ deviceId }).sort({ timestamp: -1 }).lean().exec();

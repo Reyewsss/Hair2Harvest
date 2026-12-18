@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
 import {
   Activity,
   AlertCircle,
@@ -222,69 +222,235 @@ type LiveSensorReading = {
   nitrogen: number;
   phosphorus: number;
   potassium: number;
+  ammonia: number | null;
 };
 
-type LiveAmmoniaReading = {
-  ammonia: number;
-  timestamp: string;
-};
-
-type LatestResponse<T> = {
+type SensorHistoryResponse = {
   success: boolean;
-  data: T | null;
+  data: LiveSensorReading[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+};
+
+type DeviceStatusResponse = {
+  success: boolean;
+  data: {
+    status: "online" | "offline";
+    lastSeen: string | null;
+  };
 };
 
 function LiveCompostMonitoring() {
-  const [sensor, setSensor] = useState<LiveSensorReading | null>(null);
-  const [ammonia, setAmmonia] = useState<LiveAmmoniaReading | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [latestReadings, setLatestReadings] = useState<LiveSensorReading[]>([]);
+  const [historyReadings, setHistoryReadings] = useState<LiveSensorReading[]>([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [deviceStatus, setDeviceStatus] = useState<DeviceStatusResponse["data"] | null>(null);
+  const [loadingLatest, setLoadingLatest] = useState(true);
+  const [loadingHistory, setLoadingHistory] = useState(true);
+  const [latestError, setLatestError] = useState("");
+  const [historyError, setHistoryError] = useState("");
 
-  const refresh = useCallback(async () => {
+  const refreshLatest = useCallback(async () => {
     try {
-      const [sensorResponse, ammoniaResponse] = await Promise.all([
-        api<LatestResponse<LiveSensorReading>>("/sensor-data/latest"),
-        api<LatestResponse<LiveAmmoniaReading>>("/ammonia/latest"),
-      ]);
-      setSensor(sensorResponse.data);
-      setAmmonia(ammoniaResponse.data);
-      setError("");
+      const response = await api<SensorHistoryResponse>("/sensor-data/history?page=1");
+      setLatestReadings(response.data);
+      setLatestError("");
     } catch (err) {
-      setError(errorMessage(err));
+      setLatestError(errorMessage(err));
     } finally {
-      setLoading(false);
+      setLoadingLatest(false);
+    }
+  }, []);
+
+  const refreshStatus = useCallback(async () => {
+    try {
+      const response = await api<DeviceStatusResponse>("/device/status");
+      setDeviceStatus(response.data);
+    } catch {
+      setDeviceStatus(null);
+    }
+  }, []);
+
+  const refreshHistory = useCallback(async (page: number, from: string, to: string) => {
+    try {
+      const params = new URLSearchParams({ page: String(page) });
+      if (from) params.set("startDate", from);
+      if (to) params.set("endDate", to);
+      const response = await api<SensorHistoryResponse>(`/sensor-data/history?${params.toString()}`);
+      setHistoryReadings(response.data);
+      setHistoryTotal(response.pagination.total);
+      setHistoryError("");
+    } catch (err) {
+      setHistoryError(errorMessage(err));
+    } finally {
+      setLoadingHistory(false);
     }
   }, []);
 
   useEffect(() => {
-    void refresh();
+    void refreshLatest();
+    void refreshStatus();
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
+      if (document.visibilityState === "visible") {
+        void refreshLatest();
+        void refreshStatus();
+      }
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [refresh]);
+  }, [refreshLatest, refreshStatus]);
 
-  const readingAge = sensor ? Date.now() - new Date(sensor.timestamp).getTime() : Number.POSITIVE_INFINITY;
-  const online = readingAge <= 30_000;
+  useEffect(() => {
+    void refreshHistory(historyPage, startDate, endDate);
+  }, [historyPage, startDate, endDate, refreshHistory]);
+
+  const historyPages = Math.max(1, Math.ceil(historyTotal / 10));
+
+  return (
+    <div className="flex flex-col gap-4">
+      <SensorReadingsTable
+        title="Latest ESP32 readings"
+        description="The 10 newest readings saved to the database. Refreshes every 5 seconds while connected."
+        readings={latestReadings}
+        loading={loadingLatest}
+        error={latestError}
+        status={deviceStatus?.status ?? null}
+        lastSeen={deviceStatus?.lastSeen ?? null}
+      />
+
+      <SensorReadingsTable
+        title="Reading history"
+        description="Database-backed readings remain available when the ESP32 disconnects. Filter by date."
+        readings={historyReadings}
+        loading={loadingHistory}
+        error={historyError}
+        dateFilter={{
+          startDate,
+          endDate,
+          setStartDate: (value) => {
+            setStartDate(value);
+            setHistoryPage(1);
+          },
+          setEndDate: (value) => {
+            setEndDate(value);
+            setHistoryPage(1);
+          },
+        }}
+        pager={{
+          rows: historyReadings,
+          page: historyPage,
+          pages: historyPages,
+          total: historyTotal,
+          size: 10,
+          setPage: setHistoryPage,
+        }}
+        emptyMessage={historyTotal === 0 ? "No saved readings match this date range." : "No readings on this page."}
+      />
+    </div>
+  );
+}
+
+function SensorReadingsTable({
+  title,
+  description,
+  readings,
+  loading,
+  error,
+  status,
+  lastSeen,
+  pager,
+  dateFilter,
+  emptyMessage = "No readings have been received yet.",
+}: {
+  title: string;
+  description: string;
+  readings: LiveSensorReading[];
+  loading: boolean;
+  error: string;
+  status?: "online" | "offline" | null;
+  lastSeen?: string | null;
+  pager?: {
+    rows: LiveSensorReading[];
+    page: number;
+    pages: number;
+    total: number;
+    size: number;
+    setPage: Dispatch<SetStateAction<number>>;
+  };
+  dateFilter?: {
+    startDate: string;
+    endDate: string;
+    setStartDate: (value: string) => void;
+    setEndDate: (value: string) => void;
+  };
+  emptyMessage?: string;
+}) {
   return (
     <section className="rounded-xl border bg-card p-4 sm:p-6">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-medium">
-            <Activity className="size-5" /> Live compost sensor readings
+            {pager ? <History className="size-5" /> : <Activity className="size-5" />} {title}
           </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Real device data, refreshed every 5 seconds. Simulation values are not shown here.
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
         </div>
-        <span className={cn(
-          "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold",
-          online ? "bg-success/10 text-success" : "bg-muted text-muted-foreground",
-        )}>
-          {online ? <Wifi className="size-3.5" /> : <WifiOff className="size-3.5" />}
-          {online ? "Device online" : "Device offline"}
-        </span>
+        {status !== undefined ? (
+          <span className={cn(
+            "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold",
+            status === "online" ? "bg-success/10 text-success" : status === "offline" ? "bg-muted text-muted-foreground" : "bg-amber-500/10 text-amber-700",
+          )}>
+            {status === "online" ? <Wifi className="size-3.5" /> : status === "offline" ? <WifiOff className="size-3.5" /> : <AlertCircle className="size-3.5" />}
+            {status ? `Device ${status}` : "Device status unavailable"}
+            {lastSeen ? ` · Last seen ${new Date(lastSeen).toLocaleString()}` : ""}
+          </span>
+        ) : null}
       </div>
+
+      {dateFilter ? (
+        <div className="mb-4 flex flex-wrap items-end gap-3">
+          <label className="grid gap-1 text-sm text-muted-foreground">
+            From
+            <input
+              type="date"
+              value={dateFilter.startDate}
+              max={dateFilter.endDate || undefined}
+              onChange={(event) => dateFilter.setStartDate(event.target.value)}
+              className="h-9 rounded-md border bg-background px-3 text-foreground"
+              aria-label="Filter readings from date"
+            />
+          </label>
+          <label className="grid gap-1 text-sm text-muted-foreground">
+            To
+            <input
+              type="date"
+              value={dateFilter.endDate}
+              min={dateFilter.startDate || undefined}
+              onChange={(event) => dateFilter.setEndDate(event.target.value)}
+              className="h-9 rounded-md border bg-background px-3 text-foreground"
+              aria-label="Filter readings to date"
+            />
+          </label>
+          {(dateFilter.startDate || dateFilter.endDate) ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9"
+              onClick={() => {
+                dateFilter.setStartDate("");
+                dateFilter.setEndDate("");
+              }}
+            >
+              Clear dates
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       {error ? (
         <p role="alert" className="mb-4 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -292,15 +458,15 @@ function LiveCompostMonitoring() {
         </p>
       ) : null}
 
-      {loading && !sensor && !ammonia ? (
+      {loading && readings.length === 0 ? (
         <ListSkeleton rows={3} />
-      ) : (
+      ) : readings.length > 0 ? (
         <div className="overflow-x-auto">
           <Table className="min-w-[1100px]">
             <TableHeader>
               <TableRow>
                 <TableHead>Time</TableHead>
-                <TableHead>Event</TableHead>
+                <TableHead>Device</TableHead>
                 <TableHead>Temp (°C)</TableHead>
                 <TableHead>Weight (kg)</TableHead>
                 <TableHead>Moisture (%)</TableHead>
@@ -313,28 +479,28 @@ function LiveCompostMonitoring() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              <TableRow>
-                <TableCell className="whitespace-nowrap text-muted-foreground">
-                  {sensor ? new Date(sensor.timestamp).toLocaleString() : ammonia ? new Date(ammonia.timestamp).toLocaleString() : "No data"}
-                </TableCell>
-                <TableCell className="font-medium">{sensor ? `Live sensor · ${sensor.deviceId}` : "No sensor reading"}</TableCell>
-                <TableCell className="tabular-nums">{sensor?.temperature ?? "—"}</TableCell>
-                <TableCell className="tabular-nums">—</TableCell>
-                <TableCell className="tabular-nums">{sensor?.moisture ?? "—"}</TableCell>
-                <TableCell className="tabular-nums">{sensor?.ec ?? "—"}</TableCell>
-                <TableCell className="tabular-nums">{sensor?.ph ?? "—"}</TableCell>
-                <TableCell className="tabular-nums">{sensor?.nitrogen ?? "—"}</TableCell>
-                <TableCell className="tabular-nums">{sensor?.phosphorus ?? "—"}</TableCell>
-                <TableCell className="tabular-nums">{sensor?.potassium ?? "—"}</TableCell>
-                <TableCell className="tabular-nums">{ammonia?.ammonia ?? "—"}</TableCell>
-              </TableRow>
+              {readings.slice(0, 10).map((reading) => (
+                <TableRow key={`${reading.deviceId}-${reading.timestamp}`}>
+                  <TableCell className="whitespace-nowrap text-muted-foreground">{new Date(reading.timestamp).toLocaleString()}</TableCell>
+                  <TableCell className="font-medium">{reading.deviceId}</TableCell>
+                  <TableCell className="tabular-nums">{reading.temperature}</TableCell>
+                  <TableCell className="tabular-nums">—</TableCell>
+                  <TableCell className="tabular-nums">{reading.moisture}</TableCell>
+                  <TableCell className="tabular-nums">{reading.ec}</TableCell>
+                  <TableCell className="tabular-nums">{reading.ph}</TableCell>
+                  <TableCell className="tabular-nums">{reading.nitrogen}</TableCell>
+                  <TableCell className="tabular-nums">{reading.phosphorus}</TableCell>
+                  <TableCell className="tabular-nums">{reading.potassium}</TableCell>
+                  <TableCell className="tabular-nums">{reading.ammonia ?? "—"}</TableCell>
+                </TableRow>
+              ))}
             </TableBody>
           </Table>
         </div>
+      ) : (
+        <p className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">{emptyMessage}</p>
       )}
-      {!loading && !sensor && !ammonia && !error ? (
-        <p className="mt-4 text-sm text-muted-foreground">No live sensor readings have been received yet.</p>
-      ) : null}
+      {pager ? <TablePager {...pager} /> : null}
     </section>
   );
 }
