@@ -17,7 +17,7 @@ import { useTheme } from "./theme-provider";
 import { SecurityNotifications } from "./security-notifications";
 import { AccountNotifications } from "./account-notifications";
 import { useAuth } from "@/features/auth/context/auth-context";
-import { isAdminRole } from "@/features/auth/permissions";
+import { can } from "@/features/auth/permissions";
 import {
   formatRelativeTime,
   scrollToElementById,
@@ -52,7 +52,7 @@ export function DashboardTopbar() {
     refresh: refreshAudit,
   } = useAuditNotifications(8, {
     excludeModule: "security",
-    enabled: isAdminRole(user?.role),
+    enabled: Boolean(user && can(user, "audit:view")),
   });
 
   const openMobileSearch = () => {
@@ -152,9 +152,10 @@ export function DashboardTopbar() {
               )}
             </Button>
 
-            {/* Only admins may read the audit log these come from. */}
-            {isAdminRole(user?.role) ? <SecurityNotifications /> : null}
-            {isAdminRole(user?.role) ? (
+            {user && can(user, "security:manage") && can(user, "audit:view") ? (
+              <SecurityNotifications />
+            ) : null}
+            {user && can(user, "audit:view") ? (
               <DropdownMenu
                 onOpenChange={(open) => {
                   if (open) refreshAudit();
@@ -250,7 +251,7 @@ export function DashboardTopbar() {
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : null}
-            {isAdminRole(user?.role) ? <AccountNotifications /> : null}
+            {user && can(user, "audit:view") ? <AccountNotifications /> : null}
           </div>
         </>
       )}

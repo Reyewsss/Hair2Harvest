@@ -1,5 +1,5 @@
 import { API_BASE, api } from "@/lib/api";
-import type { Role } from "@/features/auth/permissions";
+import type { Permission, Role } from "@/features/auth/permissions";
 
 export interface Account {
   id: string;
@@ -13,7 +13,10 @@ export interface Account {
   /** True when a staff ID file is on record (the file itself is only served to account managers). */
   hasIdDocument?: boolean;
   role: Role;
+  permissions: Permission[];
   isActive: boolean;
+  deletedAt?: string | null;
+  deletedWasActive?: boolean | null;
   lastLoginAt: string | null;
   createdAt: string;
 }
@@ -23,7 +26,6 @@ export interface NewAccount {
   lastName: string;
   email: string;
   phone?: string;
-  role: Role;
   password: string;
 }
 
@@ -38,6 +40,9 @@ export interface SuperAdminDeactivationRequest {
 // All of these are administrator-only on the server.
 export const accountsApi = {
   list: () => api<{ accounts: Account[] }>("/accounts").then((r) => r.accounts),
+  listDeleted: () => api<{ accounts: Account[] }>("/accounts/deleted").then((r) => r.accounts),
+  restore: (id: string) =>
+    api<{ account: Account }>(`/accounts/${id}/restore`, { method: "POST", body: {} }).then((r) => r.account),
   listDeactivationRequests: () =>
     api<{ requests: SuperAdminDeactivationRequest[] }>("/accounts/deactivation-requests").then((r) => r.requests),
   requestSuperAdminDeactivation: (id: string) =>
@@ -51,7 +56,7 @@ export const accountsApi = {
     api<{ account: Account }>("/accounts", { body: input }).then((r) => r.account),
   update: (
     id: string,
-    patch: Partial<Pick<Account, "firstName" | "lastName" | "name" | "role" | "isActive" | "phone">> & {
+    patch: Partial<Pick<Account, "firstName" | "lastName" | "name" | "isActive" | "phone" | "permissions">> & {
       password?: string;
     },
   ) =>
@@ -71,5 +76,5 @@ export const accountsApi = {
   requestDeleteOtp: (id: string) =>
     api<{ message: string }>(`/accounts/${id}/delete-otp`, { method: "POST" }),
   remove: (id: string, otp: string) =>
-    api<{ message: string }>(`/accounts/${id}`, { method: "DELETE", body: { otp } }),
+    api<{ message: string; account: Account }>(`/accounts/${id}`, { method: "DELETE", body: { otp } }),
 };

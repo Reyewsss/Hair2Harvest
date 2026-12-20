@@ -8,10 +8,12 @@ import {
 	createAccount,
 	deleteAccount,
 	listAccounts,
+	listDeletedAccounts,
 	listStaff,
 	listSuperAdminDeactivationRequests,
 	requestSuperAdminDeactivation,
 	sendAccountDeletionOtp,
+	restoreAccount,
 	updateAccount,
 } from "./accountsController.js";
 
@@ -26,8 +28,10 @@ router.use(requirePermission("accounts:manage"));
 router.get("/", h(listAccounts));
 router.get("/deactivation-requests", h(listSuperAdminDeactivationRequests));
 router.post("/", h(createAccount));
+router.get("/deleted", h(listDeletedAccounts));
 router.post("/:id/deactivation-request", h(requestSuperAdminDeactivation));
 router.post("/:id/deactivation-confirmation", h(confirmSuperAdminDeactivation));
+router.post("/:id/restore", h(restoreAccount));
 router.post("/:id/delete-otp", h(sendAccountDeletionOtp));
 router.patch("/:id", h(updateAccount));
 router.delete("/:id", h(deleteAccount));

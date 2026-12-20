@@ -4,8 +4,6 @@ import { toast } from "sonner";
 import { Button } from "@/shared/ui/button";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { useAuth } from "@/features/auth/context/auth-context";
-import { ROLE_LABELS, type Role } from "@/features/auth/permissions";
 import { usePasswordRules } from "@/features/auth/password-rules";
 import { accountsApi, type Account } from "../accounts-api";
 import { IdUpload } from "./id-upload";
@@ -15,7 +13,13 @@ const fieldClass =
   "h-10 w-full rounded-lg border-none bg-secondary px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/30 aria-invalid:ring-2 aria-invalid:ring-destructive/50";
 const EMAIL_FORMAT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-type Field = "firstName" | "lastName" | "email" | "phone" | "password" | "confirm";
+type Field =
+  | "firstName"
+  | "lastName"
+  | "email"
+  | "phone"
+  | "password"
+  | "confirm";
 type Errors = Partial<Record<Field, string>>;
 
 /** The message shown right under an input. */
@@ -50,8 +54,6 @@ export function AccountForm({
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [idFile, setIdFile] = useState<File | null>(null);
-  const { user: me } = useAuth();
-  const [role, setRole] = useState<Role>("staff");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [errors, setErrors] = useState<Errors>({});
@@ -63,15 +65,22 @@ export function AccountForm({
   const [showConfirm, setShowConfirm] = useState(false);
 
   // Typing in a field clears that field's error.
-  const edit = (field: Field, set: (value: string) => void) => (value: string) => {
-    set(value);
-    if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }));
-  };
+  const edit =
+    (field: Field, set: (value: string) => void) => (value: string) => {
+      set(value);
+      if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }));
+    };
 
   const showErrors = (next: Errors) => {
     setErrors(next);
     // Put the cursor in the first field that has a problem.
-    setTimeout(() => document.querySelector<HTMLElement>('form [aria-invalid="true"]')?.focus(), 0);
+    setTimeout(
+      () =>
+        document
+          .querySelector<HTMLElement>('form [aria-invalid="true"]')
+          ?.focus(),
+      0,
+    );
   };
 
   const handleSubmit = async (event: FormEvent) => {
@@ -82,7 +91,8 @@ export function AccountForm({
     if (!firstName.trim()) next.firstName = "Enter a first name.";
     if (!lastName.trim()) next.lastName = "Enter a last name.";
     if (!email.trim()) next.email = "Enter an email address.";
-    else if (!EMAIL_FORMAT.test(email.trim())) next.email = "Enter a valid email address.";
+    else if (!EMAIL_FORMAT.test(email.trim()))
+      next.email = "Enter a valid email address.";
     if (phone && !PH_MOBILE.test(phone)) next.phone = PHONE_ERROR;
     if (!rules.every((rule) => rule.test(password))) {
       next.password = "This password doesn't meet the requirements below.";
@@ -99,7 +109,6 @@ export function AccountForm({
         lastName: lastName.trim(),
         email: email.trim(),
         phone: toFullPhone(phone) || undefined,
-        role,
         password,
       });
       // The ID is optional. If it fails the account still exists, so say so and carry on.
@@ -107,7 +116,9 @@ export function AccountForm({
         try {
           account = await accountsApi.uploadId(account.id, idFile);
         } catch (err) {
-          toast.error(`Account created, but the ID upload failed: ${errorMessage(err)}`);
+          toast.error(
+            `Account created, but the ID upload failed: ${errorMessage(err)}`,
+          );
         }
       }
       onCreated(account);
@@ -121,7 +132,11 @@ export function AccountForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
+    <form
+      onSubmit={handleSubmit}
+      noValidate
+      className="flex min-h-0 flex-1 flex-col"
+    >
       <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
         {formError ? (
           <p
@@ -169,7 +184,8 @@ export function AccountForm({
             <FieldError>{errors.phone}</FieldError>
           ) : (
             <span className="text-xs font-normal text-muted-foreground">
-              10 digits starting with 9. Used to text this person their pickup assignments.
+              10 digits starting with 9. Used to text this person their pickup
+              assignments.
             </span>
           )}
         </div>
@@ -192,27 +208,10 @@ export function AccountForm({
           <FieldError>{errors.email}</FieldError>
         </label>
 
-        <label className="flex flex-col gap-1.5 text-sm font-medium">
-          Role
-          <select
-            className={fieldClass}
-            value={role}
-            onChange={(e) => setRole(e.target.value as Role)}
-          >
-            {(Object.keys(ROLE_LABELS) as Role[])
-              .filter((r) => r !== "superadmin" || me?.role === "superadmin")
-              .map((r) => (
-              <option key={r} value={r}>
-                {ROLE_LABELS[r]}
-              </option>
-            ))}
-          </select>
-          <span className="text-xs font-normal text-muted-foreground">
-            {role === "staff"
-              ? "Signs in with email and password."
-              : "Signs in with email, password and an emailed code."}
-          </span>
-        </label>
+        <p className="rounded-lg bg-secondary px-3 py-2 text-xs text-muted-foreground">
+          New accounts start with basic access. Configure permissions from the
+          Accounts sidebar after creation.
+        </p>
 
         <label className="flex flex-col gap-1.5 text-sm font-medium">
           Temporary password
@@ -242,12 +241,24 @@ export function AccountForm({
           <FieldError>{errors.password}</FieldError>
         </label>
         {/* Ticks off as the password is typed. */}
-        <ul aria-label="Password requirements" className="!mt-2 space-y-1 text-xs">
+        <ul
+          aria-label="Password requirements"
+          className="!mt-2 space-y-1 text-xs"
+        >
           {rules.map((rule) => {
             const ok = rule.test(password);
             return (
-              <li key={rule.label} className={cn("flex items-center gap-1.5", ok ? "text-success" : "text-muted-foreground")}>
-                <Check aria-hidden className={cn("size-3.5", ok ? "opacity-100" : "opacity-30")} />
+              <li
+                key={rule.label}
+                className={cn(
+                  "flex items-center gap-1.5",
+                  ok ? "text-success" : "text-muted-foreground",
+                )}
+              >
+                <Check
+                  aria-hidden
+                  className={cn("size-3.5", ok ? "opacity-100" : "opacity-30")}
+                />
                 {rule.label}
               </li>
             );

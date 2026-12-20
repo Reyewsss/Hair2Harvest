@@ -1,4 +1,4 @@
-import { isAdminRole } from "@/features/auth/permissions";
+import { can } from "@/features/auth/permissions";
 import { useEffect, useRef, useState } from "react";
 import {
   BadgeCheck,
@@ -102,7 +102,9 @@ export function DashboardContent({ role = "admin" }: { role?: Role }) {
 
   const [data, setData] = useState<OverviewData | null>(null);
   const sim = useSimulation();
-  const activeBatches = sim.batches.filter((b) => b.machineId && b.stage !== "completed");
+  const activeBatches = sim.batches.filter(
+    (b) => b.machineId && b.stage !== "completed",
+  );
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -113,8 +115,10 @@ export function DashboardContent({ role = "admin" }: { role?: Role }) {
   }, []);
 
   const machineLines = sim.machines
-    .map((m) => `
-${m.name ?? m.id}: ${!m.online ? "offline" : m.motor}`)
+    .map(
+      (m) => `
+${m.name ?? m.id}: ${!m.online ? "offline" : m.motor}`,
+    )
     .join("");
 
   const metricsMap: Record<MetricId, MetricCard> = {
@@ -167,11 +171,18 @@ ${activeBatches.length} active, ${activeBatches.filter((b) => b.stage === "compo
       value: `${sim.machines.filter((m) => m.motor === "running" || m.motor === "mixing").length} of ${sim.machines.length}`,
       footnote: (() => {
         const faults = sim.machines.filter((m) => m.motor === "fault").length;
-        return faults ? `${faults} fault${faults === 1 ? "" : "s"} · running` : "running (test machines)";
+        return faults
+          ? `${faults} fault${faults === 1 ? "" : "s"} · running`
+          : "running (test machines)";
       })(),
       hint: `Machines running or mixing right now (test machines).${machineLines}`,
-      segments: sim.machines.map((m): MachineState =>
-        m.motor === "fault" || !m.online ? "maint" : m.motor === "stopped" ? "idle" : "run",
+      segments: sim.machines.map(
+        (m): MachineState =>
+          m.motor === "fault" || !m.online
+            ? "maint"
+            : m.motor === "stopped"
+              ? "idle"
+              : "run",
       ),
     },
     experiments: {
@@ -191,8 +202,12 @@ ${activeBatches.length} active, ${activeBatches.filter((b) => b.stage === "compo
   const volumeChart: ChartSeries = {
     title: "Collected Volume",
     subtitle: "Sacks received per day, last 7 days",
-    summary: loading ? "..." : `${totalSacks.toLocaleString()} sack${totalSacks === 1 ? "" : "s"}`,
-    summaryNote: loading ? "total collected" : `≈ ${(totalSacks * KG_PER_SACK).toLocaleString()} kg collected`,
+    summary: loading
+      ? "..."
+      : `${totalSacks.toLocaleString()} sack${totalSacks === 1 ? "" : "s"}`,
+    summaryNote: loading
+      ? "total collected"
+      : `≈ ${(totalSacks * KG_PER_SACK).toLocaleString()} kg collected`,
     type: "bar",
     unit: "sacks",
     yMin: 0,
@@ -205,7 +220,12 @@ ${activeBatches.length} active, ${activeBatches.filter((b) => b.stage === "compo
   const tempBatch =
     activeBatches.find((b) => b.stage === "composting") ?? activeBatches[0];
   const tempMachine = sim.machines.find((m) => m.id === tempBatch?.machineId);
-  const temperatureChart = buildTemperatureChart(tempBatch?.id, tempMachine, sim.clock, sim.speed);
+  const temperatureChart = buildTemperatureChart(
+    tempBatch?.id,
+    tempMachine,
+    sim.clock,
+    sim.speed,
+  );
 
   const charts: ChartSeries[] = config.charts.map((id) =>
     id === "volume" ? volumeChart : temperatureChart,
@@ -227,7 +247,7 @@ ${activeBatches.length} active, ${activeBatches.filter((b) => b.stage === "compo
           <StreamSection table={streamTables[config.table]} />
         )
       ) : null}
-      {isAdminRole(user?.role) ? <AuditSection /> : null}
+      {user && can(user, "audit:view") ? <AuditSection /> : null}
     </div>
   );
 }
@@ -345,7 +365,11 @@ function MetricCardItem({ metric }: { metric: MetricCard }) {
         <div className="flex flex-col gap-2 md:gap-3 break-words min-w-0">
           {/* A div, not a p: the loading placeholder is a div, which can't sit inside a paragraph. */}
           <div className="text-[1.625rem] leading-none font-semibold md:text-[2rem]">
-            {metric.value === "..." ? <Skeleton className="h-8 w-20 md:h-9" /> : <AnimatedNumber value={metric.value} />}
+            {metric.value === "..." ? (
+              <Skeleton className="h-8 w-20 md:h-9" />
+            ) : (
+              <AnimatedNumber value={metric.value} />
+            )}
           </div>
 
           {metric.trend ? (
@@ -407,7 +431,10 @@ function MetricCardItem({ metric }: { metric: MetricCard }) {
   return (
     <Tooltip>
       <TooltipTrigger render={card} />
-      <TooltipContent side="bottom" className="max-w-64 whitespace-pre-line text-left">
+      <TooltipContent
+        side="bottom"
+        className="max-w-64 whitespace-pre-line text-left"
+      >
         {metric.hint}
       </TooltipContent>
     </Tooltip>
@@ -430,7 +457,9 @@ const TEMP_POINTS = 12;
 
 function buildTemperatureChart(
   batchId: string | undefined,
-  machine: { name: string; temp: number; tempHistory: number[]; online: boolean } | undefined,
+  machine:
+    | { name: string; temp: number; tempHistory: number[]; online: boolean }
+    | undefined,
   clock: number,
   speed: number,
 ): ChartSeries {
@@ -456,11 +485,16 @@ function buildTemperatureChart(
   const hist = machine.tempHistory;
   const every = Math.max(1, Math.floor(hist.length / TEMP_POINTS));
   const idx: number[] = [];
-  for (let i = hist.length - 1; i >= 0 && idx.length < TEMP_POINTS; i -= every) idx.unshift(i);
+  for (let i = hist.length - 1; i >= 0 && idx.length < TEMP_POINTS; i -= every)
+    idx.unshift(i);
   const data = idx.map((i) => {
     const t = new Date(clock - (hist.length - 1 - i) * speed * 1000);
     return {
-      label: t.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false }),
+      label: t.toLocaleTimeString("en-US", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }),
       value: hist[i],
     };
   });
@@ -536,106 +570,108 @@ function TrendCard({ chart }: { chart: ChartSeries }) {
           No readings yet
         </div>
       ) : (
-      <div className="mt-6 flex gap-3">
-        <div className="relative h-52 w-10 shrink-0">
-          {ticks.map((t) => (
-            <span
-              key={t}
-              style={{ bottom: `${pct(t)}%` }}
-              className="absolute right-0 translate-y-1/2 text-xs tabular-nums text-muted-foreground"
-            >
-              {t.toLocaleString()}
-            </span>
-          ))}
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <div className="relative h-52">
+        <div className="mt-6 flex gap-3">
+          <div className="relative h-52 w-10 shrink-0">
             {ticks.map((t) => (
-              <div
+              <span
                 key={t}
                 style={{ bottom: `${pct(t)}%` }}
-                className="absolute inset-x-0 border-t border-border"
-              />
-            ))}
-
-            {band ? (
-              <div
-                className="absolute inset-x-0 bg-success/10"
-                style={{
-                  bottom: `${pct(band.min)}%`,
-                  height: `${pct(band.max) - pct(band.min)}%`,
-                }}
+                className="absolute right-0 translate-y-1/2 text-xs tabular-nums text-muted-foreground"
               >
-                <span className="absolute top-1 right-1 text-[11px] text-success">
-                  {band.label}
-                </span>
-              </div>
-            ) : null}
-
-            {type === "bar" ? (
-              <div
-                className="absolute inset-0 grid items-end gap-2 px-1 md:gap-3"
-                style={cols}
-              >
-                {data.map((d, i) => (
-                  <div
-                    key={i}
-                    title={`${d.label}: ${d.value.toLocaleString()} ${unit}`}
-                    style={{ height: `${pct(d.value)}%` }}
-                    className="rounded-t-md bg-primary transition-opacity hover:opacity-80"
-                  />
-                ))}
-              </div>
-            ) : (
-              <>
-                <svg
-                  className="absolute inset-0 size-full text-primary"
-                  viewBox="0 0 100 100"
-                  preserveAspectRatio="none"
-                  aria-hidden="true"
-                >
-                  <polygon
-                    points={`${x(0)},100 ${linePoints} ${x(n - 1)},100`}
-                    fill="currentColor"
-                    fillOpacity="0.1"
-                  />
-                  <polyline
-                    points={linePoints}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinejoin="round"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </svg>
-                {data.map((d, i) => (
-                  <span
-                    key={i}
-                    title={`${d.label}: ${d.value} ${unit}`}
-                    style={{ left: `${x(i)}%`, bottom: `${pct(d.value)}%` }}
-                    className="absolute size-2.5 -translate-x-1/2 translate-y-1/2 rounded-full bg-primary ring-2 ring-card"
-                  />
-                ))}
-              </>
-            )}
-          </div>
-
-          <div
-            className="mt-2 grid text-center text-xs text-muted-foreground"
-            style={cols}
-          >
-            {data.map((d, i) => (
-              <span
-                key={i}
-                className={type === "line" && n > 7 && i % 2 ? "invisible" : ""}
-              >
-                {d.label}
+                {t.toLocaleString()}
               </span>
             ))}
           </div>
+
+          <div className="min-w-0 flex-1">
+            <div className="relative h-52">
+              {ticks.map((t) => (
+                <div
+                  key={t}
+                  style={{ bottom: `${pct(t)}%` }}
+                  className="absolute inset-x-0 border-t border-border"
+                />
+              ))}
+
+              {band ? (
+                <div
+                  className="absolute inset-x-0 bg-success/10"
+                  style={{
+                    bottom: `${pct(band.min)}%`,
+                    height: `${pct(band.max) - pct(band.min)}%`,
+                  }}
+                >
+                  <span className="absolute top-1 right-1 text-[11px] text-success">
+                    {band.label}
+                  </span>
+                </div>
+              ) : null}
+
+              {type === "bar" ? (
+                <div
+                  className="absolute inset-0 grid items-end gap-2 px-1 md:gap-3"
+                  style={cols}
+                >
+                  {data.map((d, i) => (
+                    <div
+                      key={i}
+                      title={`${d.label}: ${d.value.toLocaleString()} ${unit}`}
+                      style={{ height: `${pct(d.value)}%` }}
+                      className="rounded-t-md bg-primary transition-opacity hover:opacity-80"
+                    />
+                  ))}
+                </div>
+              ) : (
+                <>
+                  <svg
+                    className="absolute inset-0 size-full text-primary"
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                  >
+                    <polygon
+                      points={`${x(0)},100 ${linePoints} ${x(n - 1)},100`}
+                      fill="currentColor"
+                      fillOpacity="0.1"
+                    />
+                    <polyline
+                      points={linePoints}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinejoin="round"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  </svg>
+                  {data.map((d, i) => (
+                    <span
+                      key={i}
+                      title={`${d.label}: ${d.value} ${unit}`}
+                      style={{ left: `${x(i)}%`, bottom: `${pct(d.value)}%` }}
+                      className="absolute size-2.5 -translate-x-1/2 translate-y-1/2 rounded-full bg-primary ring-2 ring-card"
+                    />
+                  ))}
+                </>
+              )}
+            </div>
+
+            <div
+              className="mt-2 grid text-center text-xs text-muted-foreground"
+              style={cols}
+            >
+              {data.map((d, i) => (
+                <span
+                  key={i}
+                  className={
+                    type === "line" && n > 7 && i % 2 ? "invisible" : ""
+                  }
+                >
+                  {d.label}
+                </span>
+              ))}
+            </div>
+          </div>
         </div>
-      </div>
       )}
     </article>
   );
@@ -746,11 +782,13 @@ function PickupsDueSection({ table }: { table: StreamTable }) {
     );
 
   const shown = due.slice(0, 6);
-  const emptyText = loading
-    ? <ListSkeleton rows={3} />
-    : failed
-      ? "Couldn't load pickups."
-      : "No pickups due. You're all caught up.";
+  const emptyText = loading ? (
+    <ListSkeleton rows={3} />
+  ) : failed ? (
+    "Couldn't load pickups."
+  ) : (
+    "No pickups due. You're all caught up."
+  );
 
   return (
     <section className="flex flex-col gap-5">

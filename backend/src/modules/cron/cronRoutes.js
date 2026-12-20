@@ -4,6 +4,7 @@ import { Router } from "express";
 import { timingSafeEqual } from "node:crypto";
 import { asyncHandler as h } from "../../middleware/asyncHandler.js";
 import { runPickupReminders } from "../suppliers/pickupModule/reminders.js";
+import { purgeExpiredAccounts } from "../accounts/accountsController.js";
 
 const router = Router();
 
@@ -18,5 +19,6 @@ router.use((req, res, next) => {
 });
 
 router.get("/pickup-reminders", h(async (_req, res) => res.json(await runPickupReminders())));
+router.get("/account-retention", h(async (_req, res) => res.json(await purgeExpiredAccounts())));
 
 export default router;

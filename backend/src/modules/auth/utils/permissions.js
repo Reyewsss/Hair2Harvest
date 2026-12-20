@@ -8,12 +8,31 @@ export const OTP_ROLES = ["superadmin", "admin", "operator"];
 // Roles with administrator-level access (everything an admin can do).
 export const ADMIN_ROLES = ["superadmin", "admin"];
 
+export const PERMISSIONS = [
+  "accounts:manage",
+  "audit:view",
+  "suppliers:edit",
+  "suppliers:approve",
+  "inventory:edit",
+  "security:manage",
+  "monitoring:view",
+  "monitoring:control",
+];
+
 const matrix = {
   // Super Admin = Admin + control of security settings.
-  superadmin: ["accounts:manage", "suppliers:edit", "suppliers:approve", "inventory:edit", "security:manage"],
-  admin: ["accounts:manage", "suppliers:edit", "suppliers:approve", "inventory:edit"],
-  operator: ["suppliers:edit", "inventory:edit"],
-  staff: [], // read-only access to inventory and suppliers
+  superadmin: ["accounts:manage", "audit:view", "suppliers:edit", "suppliers:approve", "inventory:edit", "security:manage", "monitoring:view", "monitoring:control"],
+  admin: ["accounts:manage", "audit:view", "suppliers:edit", "suppliers:approve", "inventory:edit", "monitoring:view", "monitoring:control"],
+  operator: ["suppliers:edit", "inventory:edit", "monitoring:view", "monitoring:control"],
+  staff: ["monitoring:view"],
 };
 
-export const can = (role, permission) => matrix[role]?.includes(permission) ?? false;
+export const permissionsForRole = (role) => matrix[role] ?? [];
+
+export const can = (subject, permission) => {
+  if (subject && typeof subject === "object" && Array.isArray(subject.permissions)) {
+    return subject.permissions.includes(permission);
+  }
+  const role = typeof subject === "string" ? subject : subject?.role;
+  return matrix[role]?.includes(permission) ?? false;
+};

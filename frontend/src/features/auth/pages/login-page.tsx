@@ -36,10 +36,7 @@ const LoginPage = () => {
     setError("");
     setBusy(true);
     try {
-      const result = await login(
-        formData.email.trim(),
-        formData.password,
-      );
+      const result = await login(formData.email.trim(), formData.password);
       if (result.otpRequired) {
         navigate("/verify-otp", {
           state: {
@@ -70,7 +67,10 @@ const LoginPage = () => {
 
         <form onSubmit={handleSubmit}>
           {notice && (
-            <div role="status" className="mb-4 p-3 bg-[#F5FFDB] border border-[#E3DBBB] rounded-lg">
+            <div
+              role="status"
+              className="mb-4 p-3 bg-[#F5FFDB] border border-[#E3DBBB] rounded-lg"
+            >
               <p className="text-[12px] text-[#41431B] text-center">{notice}</p>
             </div>
           )}
@@ -145,19 +145,31 @@ const LoginPage = () => {
             {busy ? "Signing in..." : "Sign In"}
           </button>
 
-          <Link
-            to="/forgot-password"
-            className="block text-center mt-4 text-[13px] font-medium text-[#AEB784] transition-colors duration-300 hover:text-[#41431B]"
-          >
-            Forgot Password?
-          </Link>
-          <Link
-            to="/privacy"
-            className="block text-center mt-3 text-[12px] text-gray-400 transition-colors duration-300 hover:text-[#41431B]"
-          >
-            Privacy Notice
-          </Link>
+          <div className="mt-4 flex items-center justify-between gap-3">
+            <Link
+              to="/forgot-password"
+              className="text-[13px] font-medium text-[#AEB784] transition-colors duration-300 hover:text-[#41431B]"
+            >
+              Forgot Password?
+            </Link>
+            <Link
+              to="/privacy"
+              className="text-[12px] text-gray-400 transition-colors duration-300 hover:text-[#41431B]"
+            >
+              Privacy Notice
+            </Link>
+          </div>
         </form>
+
+        <footer className="mt-8 flex items-center justify-center">
+          <span className="text-[12px] font-medium text-[#41431B]">
+            Hair2Harvest
+          </span>
+          <span aria-hidden="true" className="text-gray-300">
+            |
+          </span>
+          <span className="text-[11px] text-gray-400">V1.0.1</span>
+        </footer>
       </div>
     </div>
   );

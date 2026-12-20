@@ -1,6 +1,11 @@
 import mongoose from "mongoose";
 import { User } from "../auth/authModel.js";
-import { ADMIN_ROLES, ROLES } from "../auth/utils/permissions.js";
+import {
+  ADMIN_ROLES,
+  PERMISSIONS,
+  can,
+  permissionsForRole,
+} from "../auth/utils/permissions.js";
 import { validatePassword } from "../auth/utils/passwordPolicy.js";
 import { checkEmail } from "../auth/utils/emailCheck.js";
 import { recordAudit } from "../audit/auditController.js";
@@ -13,6 +18,8 @@ import { sendOtpEmail } from "../auth/mailConfig/email.js";
 
 const clean = (value) => String(value ?? "").trim();
 const fullName = (first, last) => [first, last].filter(Boolean).join(" ").trim();
+export const ACCOUNT_RETENTION_DAYS = 30;
+const ACCOUNT_RETENTION_MS = ACCOUNT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
 // Accepts { firstName, lastName } (new) or { name } (legacy).
 function splitName(body) {
@@ -35,6 +42,17 @@ const anotherAdminExists = async (user) =>
     _id: { $ne: user._id },
   })) > 0;
 
+const anotherAccountManagerExists = async (user) =>
+  (await User.countDocuments({
+    _id: { $ne: user._id },
+    isActive: true,
+    deletedAt: null,
+    $or: [
+      { permissions: "accounts:manage" },
+      { permissions: { $exists: false }, role: { $in: ADMIN_ROLES } },
+    ],
+  })) > 0;
+
 const isAdminLevel = (role) => ADMIN_ROLES.includes(role);
 const activeSuperAdminCount = () =>
   User.countDocuments({ role: "superadmin", isActive: true });
@@ -50,9 +68,6 @@ const belowMinimumSuperAdmins = async (res) => {
   return false;
 };
 
-// Only a Super Admin may create or promote Super Admin accounts.
-const SUPER_ONLY = "Only a Super Admin can create Super Admin accounts or promote accounts to that role.";
-const deniesSuper = (req, ...roles) => roles.includes("superadmin") && req.user.role !== "superadmin";
 const idString = (id) => String(id?._id ?? id);
 const serializeDeactivationRequest = (request) => ({
   targetId: idString(request.targetId),
@@ -67,15 +82,20 @@ const findTarget = async (req, res) => {
     res.status(404).json({ message: "Account not found." });
     return null;
   }
-  const user = await User.findById(req.params.id).select("+deletionOtp");
+  const user = await User.findOne({ _id: req.params.id, deletedAt: null }).select("+deletionOtp");
   if (!user) res.status(404).json({ message: "Account not found." });
   return user;
 };
 
 export const listAccounts = async (_req, res) => {
-  // Everyone who manages accounts sees every account.
-  // Profile photos are left out of normal queries, so ask for them here.
-  const users = await User.find().select("+avatar").sort({ createdAt: -1 });
+  const users = await User.find({ deletedAt: null }).select("+avatar").sort({ createdAt: -1 });
+  res.json({ accounts: users.map((u) => ({ ...u.toSafeJSON(), avatar: u.avatar ?? null })) });
+};
+
+export const listDeletedAccounts = async (_req, res) => {
+  const users = await User.find({ deletedAt: { $ne: null } })
+    .select("+avatar")
+    .sort({ deletedAt: -1 });
   res.json({ accounts: users.map((u) => ({ ...u.toSafeJSON(), avatar: u.avatar ?? null })) });
 };
 
@@ -209,7 +229,8 @@ export const confirmSuperAdminDeactivation = async (req, res) => {
 export const createAccount = async (req, res) => {
   const { firstName, lastName } = splitName(req.body);
   const email = clean(req.body?.email).toLowerCase();
-  const { role, password } = req.body ?? {};
+  const role = "staff";
+  const { password } = req.body ?? {};
   const rawPhone = clean(req.body?.phone);
   const phone = rawPhone ? toE164(rawPhone) : "";
   if (rawPhone && !phone) return res.status(400).json({ message: "Enter a valid PH mobile number, or leave it blank." });
@@ -218,16 +239,8 @@ export const createAccount = async (req, res) => {
   if (!lastName) return res.status(400).json({ message: "Enter a last name." });
   const emailProblem = await checkEmail(email);
   if (emailProblem) return res.status(400).json({ message: emailProblem });
-  if (!ROLES.includes(role)) return res.status(400).json({ message: "Choose a role." });
-  if (deniesSuper(req, role)) return res.status(403).json({ message: SUPER_ONLY });
-  if (
-    role === "superadmin" &&
-    (await User.countDocuments({ role: "superadmin" })) >=
-      securitySettings().maximumSuperAdminCount
-  ) {
-    return res.status(409).json({
-      message: `The maximum of ${securitySettings().maximumSuperAdminCount} Super Admin accounts has been reached.`,
-    });
+  if (req.body?.role !== undefined && req.body.role !== "staff") {
+    return res.status(400).json({ message: "New accounts start with basic access. Configure permissions after creation." });
   }
   const problem = validatePassword(password);
   if (problem) return res.status(400).json({ message: problem });
@@ -242,6 +255,7 @@ export const createAccount = async (req, res) => {
     email,
     phone: phone || undefined,
     role,
+    permissions: permissionsForRole(role),
     password,
     mustChangePassword: true, // the admin chose this password, so the person must replace it
     createdBy: req.user.id,
@@ -263,36 +277,17 @@ export const updateAccount = async (req, res) => {
   const user = await findTarget(req, res);
   if (!user) return;
 
-  const { role, isActive, password } = req.body ?? {};
-  const isSelf = user.id === req.user.id;
-  if (
-    user.role === "superadmin" &&
-    role !== undefined &&
-    role !== "superadmin" &&
-    (await belowMinimumSuperAdmins(res))
-  ) {
-    return;
+  if (req.body?.role !== undefined) {
+    return res.status(400).json({ message: "Roles are system-managed. Change access in Permission Control." });
   }
+  const { isActive, password, permissions } = req.body ?? {};
+  const isSelf = user.id === req.user.id;
   if (
     user.isActive &&
     isActive === false &&
-    (user.role === "superadmin" || role === "superadmin")
+    user.role === "superadmin"
   ) {
     return res.status(409).json({ message: "Request Super Admin confirmations to deactivate this account." });
-  }
-  if (user.role === "superadmin" && role !== undefined && role !== user.role) {
-    return res.status(403).json({ message: "A Super Admin account's role cannot be changed." });
-  }
-  if (deniesSuper(req, role)) return res.status(403).json({ message: SUPER_ONLY });
-  if (
-    role === "superadmin" &&
-    role !== user.role &&
-    (await User.countDocuments({ role: "superadmin" })) >=
-      securitySettings().maximumSuperAdminCount
-  ) {
-    return res.status(409).json({
-      message: `The maximum of ${securitySettings().maximumSuperAdminCount} Super Admin accounts has been reached.`,
-    });
   }
   let invalidateSessions = false;
   const changes = [];
@@ -328,15 +323,26 @@ export const updateAccount = async (req, res) => {
     }
   }
 
-  if (role !== undefined && role !== user.role) {
-    if (!ROLES.includes(role)) return res.status(400).json({ message: "Choose a valid role." });
-    if (isSelf) return res.status(400).json({ message: "You can't change your own role." });
-    if (isAdminLevel(user.role) && !(await anotherAdminExists(user))) {
-      return res.status(400).json({ message: "There must be at least one active administrator." });
+  if (permissions !== undefined) {
+    if (!Array.isArray(permissions) || permissions.some((permission) => !PERMISSIONS.includes(permission))) {
+      return res.status(400).json({ message: "Choose valid account permissions." });
     }
-    changes.push(`role: ${user.role} → ${role}`);
-    user.role = role;
-    invalidateSessions = true;
+    if (user.role === "superadmin") {
+      return res.status(403).json({ message: "Super Admin permissions are system-managed." });
+    }
+    const nextPermissions = [...new Set(permissions)];
+    const previousPermissions = user.permissions ?? permissionsForRole(user.role);
+    const losesAccountManagement =
+      previousPermissions.includes("accounts:manage") &&
+      !nextPermissions.includes("accounts:manage");
+    if (losesAccountManagement && !(await anotherAccountManagerExists(user))) {
+      return res.status(409).json({ message: "At least one active account manager must remain." });
+    }
+    if (JSON.stringify([...previousPermissions].sort()) !== JSON.stringify([...nextPermissions].sort())) {
+      changes.push("permissions updated");
+      user.permissions = nextPermissions;
+      invalidateSessions = true;
+    }
   }
 
   if (isActive !== undefined && Boolean(isActive) !== user.isActive) {
@@ -344,6 +350,9 @@ export const updateAccount = async (req, res) => {
       if (isSelf) return res.status(400).json({ message: "You can't deactivate your own account." });
       if (isAdminLevel(user.role) && !(await anotherAdminExists(user))) {
         return res.status(400).json({ message: "There must be at least one active administrator." });
+      }
+      if (can(user, "accounts:manage") && !(await anotherAccountManagerExists(user))) {
+        return res.status(409).json({ message: "At least one active account manager must remain." });
       }
     }
     changes.push(Boolean(isActive) ? "account activated" : "account deactivated");
@@ -388,6 +397,9 @@ export const deleteAccount = async (req, res) => {
   if (isAdminLevel(user.role) && !(await anotherAdminExists(user))) {
     return res.status(400).json({ message: "There must be at least one active administrator." });
   }
+  if (can(user, "accounts:manage") && !(await anotherAccountManagerExists(user))) {
+    return res.status(409).json({ message: "At least one active account manager must remain." });
+  }
   if (!/^\d{6}$/.test(String(req.body?.otp ?? ""))) {
     return res.status(400).json({ message: "Enter the 6-digit deletion code sent to the account email." });
   }
@@ -396,12 +408,14 @@ export const deleteAccount = async (req, res) => {
   }
 
   const snapshot = { name: user.name, email: user.email, id: user._id.toString() };
-  const idDocument = user.idDocument;
-  await user.deleteOne();
+  user.deletedWasActive = user.isActive;
+  user.deletedAt = new Date();
+  user.deletedBy = req.user._id;
+  user.isActive = false;
+  user.tokenVersion += 1;
+  user.deletionOtp = undefined;
+  await user.save();
   await SuperAdminDeactivationRequest.deleteOne({ targetId: user._id });
-  // The ID is personal data and goes with the account. Removed after the account, so a failed
-  // delete never leaves an account without its ID; this call logs its own errors.
-  if (idDocument) await deleteConsentDocument(idDocument);
 
   await recordAudit({
     req,
@@ -409,10 +423,60 @@ export const deleteAccount = async (req, res) => {
     module: "accounts",
     item: `${snapshot.name} (${snapshot.email})`,
     itemId: snapshot.id,
-    remarks: idDocument ? "Account and its ID document deleted" : "Account deleted",
+    remarks: `Account soft-deleted; eligible for permanent deletion after ${ACCOUNT_RETENTION_DAYS} days`,
   });
 
-  res.json({ message: "Account deleted." });
+  res.json({
+    message: `Account scheduled for permanent deletion in ${ACCOUNT_RETENTION_DAYS} days.`,
+    account: user.toSafeJSON(),
+  });
+};
+
+export const restoreAccount = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).json({ message: "Account not found." });
+  }
+  const user = await User.findOne({ _id: req.params.id, deletedAt: { $ne: null } });
+  if (!user) return res.status(404).json({ message: "Deleted account not found." });
+  if (user.deletedAt.getTime() <= Date.now() - ACCOUNT_RETENTION_MS) {
+    return res.status(410).json({ message: "The 30-day recovery period has expired." });
+  }
+  if (
+    user.deletedWasActive &&
+    user.role === "superadmin" &&
+    (await activeSuperAdminCount()) >= securitySettings().maximumSuperAdminCount
+  ) {
+    return res.status(409).json({ message: "The maximum number of active Super Admin accounts has been reached." });
+  }
+
+  user.isActive = user.deletedWasActive ?? true;
+  user.deletedAt = null;
+  user.deletedBy = null;
+  user.deletedWasActive = null;
+  user.tokenVersion += 1;
+  await user.save();
+  await recordAudit({
+    req,
+    action: "restore",
+    module: "accounts",
+    item: `${user.name} (${user.email})`,
+    itemId: user._id.toString(),
+    remarks: "Account restored during the 30-day retention period",
+  });
+  res.json({ account: user.toSafeJSON() });
+};
+
+export const purgeExpiredAccounts = async () => {
+  const cutoff = new Date(Date.now() - ACCOUNT_RETENTION_MS);
+  const expired = await User.find({ deletedAt: { $lte: cutoff } });
+  let purged = 0;
+  for (const user of expired) {
+    if (user.idDocument) await deleteConsentDocument(user.idDocument);
+    await SuperAdminDeactivationRequest.deleteOne({ targetId: user._id });
+    await user.deleteOne();
+    purged += 1;
+  }
+  return { purged, retentionDays: ACCOUNT_RETENTION_DAYS };
 };
 
 export const sendAccountDeletionOtp = async (req, res) => {
@@ -424,6 +488,9 @@ export const sendAccountDeletionOtp = async (req, res) => {
   }
   if (isAdminLevel(user.role) && !(await anotherAdminExists(user))) {
     return res.status(400).json({ message: "There must be at least one active administrator." });
+  }
+  if (can(user, "accounts:manage") && !(await anotherAccountManagerExists(user))) {
+    return res.status(409).json({ message: "At least one active account manager must remain." });
   }
   if (!canSendOtp(user, "delete-account", "deletionOtp")) {
     return res.status(429).json({ message: "Wait before requesting another deletion code." });

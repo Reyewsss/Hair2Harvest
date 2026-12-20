@@ -36,6 +36,8 @@ const { validatePassword } = await import("../src/modules/auth/utils/passwordPol
 const {
   confirmSuperAdminDeactivation,
   deleteAccount,
+  purgeExpiredAccounts,
+  restoreAccount,
   requestSuperAdminDeactivation,
   sendAccountDeletionOtp,
   updateAccount,
@@ -69,6 +71,7 @@ const fakeUser = (extra = {}) => ({
   tokenVersion: 0,
   password: "$2b$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinval",
   save: async () => {},
+  toSafeJSON() { return { id: this.id, isActive: this.isActive, deletedAt: this.deletedAt ?? null }; },
   ...extra,
 });
 
@@ -189,12 +192,13 @@ test("a sign-in code works once", async () => {
   assert.equal(await checkOtp(user, code, "login"), false);
 });
 
-test("account deletion uses a separate one-time OTP and blocks deletion without it", async () => {
+test("account deletion uses OTP and soft-deletes the account for 30 days", async () => {
   const target = fakeUser({ role: "staff" });
-  let deleted = false;
-  target.deleteOne = async () => { deleted = true; };
-  User.findById = () => query(target);
+  let physicallyDeleted = false;
+  target.deleteOne = async () => { physicallyDeleted = true; };
+  User.findOne = () => query(target);
   User.countDocuments = async () => 1;
+  SuperAdminDeactivationRequest.deleteOne = async () => ({});
 
   const sendRes = fakeRes();
   const originalLog = console.log;
@@ -221,7 +225,7 @@ test("account deletion uses a separate one-time OTP and blocks deletion without 
     params: { id: target.id },
   }), missingCodeRes);
   assert.equal(missingCodeRes.statusCode, 400);
-  assert.equal(deleted, false);
+  assert.equal(physicallyDeleted, false);
 
   const wrongCodeRes = fakeRes();
   await deleteAccount(fakeReq({
@@ -230,7 +234,7 @@ test("account deletion uses a separate one-time OTP and blocks deletion without 
     body: { otp: sentCode === "000000" ? "000001" : "000000" },
   }), wrongCodeRes);
   assert.equal(wrongCodeRes.statusCode, 400);
-  assert.equal(deleted, false);
+  assert.equal(physicallyDeleted, false);
 
   const validCodeRes = fakeRes();
   await deleteAccount(fakeReq({
@@ -239,7 +243,39 @@ test("account deletion uses a separate one-time OTP and blocks deletion without 
     body: { otp: sentCode },
   }), validCodeRes);
   assert.equal(validCodeRes.statusCode, 200);
-  assert.equal(deleted, true);
+  assert.equal(physicallyDeleted, false);
+  assert.equal(target.isActive, false);
+  assert.ok(target.deletedAt instanceof Date);
+  assert.equal(validCodeRes.body.account.deletedAt, target.deletedAt);
+  assert.match(validCodeRes.body.message, /30 days/);
+});
+
+test("a recently deleted account can be restored", async () => {
+  const target = fakeUser({
+    isActive: false,
+    deletedAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
+    deletedWasActive: true,
+  });
+  User.findOne = () => query(target);
+  const res = fakeRes();
+  await restoreAccount(fakeReq({ params: { id: target.id }, user: { id: "manager" } }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(target.isActive, true);
+  assert.equal(target.deletedAt, null);
+  assert.equal(target.deletedWasActive, null);
+});
+
+test("accounts past the 30-day window are permanently purged", async () => {
+  const target = fakeUser({
+    deletedAt: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000),
+  });
+  let physicallyDeleted = false;
+  target.deleteOne = async () => { physicallyDeleted = true; };
+  User.find = async () => [target];
+  SuperAdminDeactivationRequest.deleteOne = async () => ({});
+  const result = await purgeExpiredAccounts();
+  assert.deepEqual(result, { purged: 1, retentionDays: 30 });
+  assert.equal(physicallyDeleted, true);
 });
 
 test("an expired code, or too many wrong guesses, is refused", async () => {
@@ -307,6 +343,16 @@ test("only administrators can manage accounts, and only a Super Admin changes se
   };
   assert.deepEqual(["superadmin", "admin", "operator", "staff"].map((r) => allowed(r, "accounts:manage")), [true, true, false, false]);
   assert.deepEqual(["superadmin", "admin", "operator", "staff"].map((r) => allowed(r, "security:manage")), [true, false, false, false]);
+});
+
+test("explicit account permissions override role defaults", () => {
+  const allowed = (user, permission) => {
+    let passed = false;
+    requirePermission(permission)({ user }, fakeRes(), () => { passed = true; });
+    return passed;
+  };
+  assert.equal(allowed({ role: "staff", permissions: ["inventory:edit"] }, "inventory:edit"), true);
+  assert.equal(allowed({ role: "admin", permissions: [] }, "accounts:manage"), false);
 });
 
 test("only Super Admins pass the permanent shop deletion route guard", async () => {

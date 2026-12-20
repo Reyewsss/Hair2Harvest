@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
-import { ROLES } from "./utils/permissions.js";
+import { PERMISSIONS, ROLES, permissionsForRole } from "./utils/permissions.js";
 
 const otpSchema = new mongoose.Schema(
   {
@@ -39,7 +39,11 @@ const userSchema = new mongoose.Schema(
       email: { type: Boolean, default: true },
     },
     role: { type: String, enum: ROLES, default: "staff", required: true },
+    permissions: { type: [{ type: String, enum: PERMISSIONS }], default: undefined },
     isActive: { type: Boolean, default: true },
+    deletedAt: { type: Date, default: null },
+    deletedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    deletedWasActive: { type: Boolean, default: null },
     // True while the password is one an administrator chose. The person must set their own
     // before anything else works (enforced in verifyToken). Existing accounts are unaffected.
     mustChangePassword: { type: Boolean, default: false },
@@ -91,7 +95,9 @@ userSchema.methods.toSafeJSON = function () {
     hasIdDocument: Boolean(this.idDocument),
     reminderChannels: { sms: this.reminderChannels?.sms !== false, email: this.reminderChannels?.email !== false },
     role: this.role,
+    permissions: this.permissions ?? permissionsForRole(this.role),
     isActive: this.isActive,
+    deletedAt: this.deletedAt ?? null,
     mustChangePassword: Boolean(this.mustChangePassword),
     lastLoginAt: this.lastLoginAt ?? null,
     createdAt: this.createdAt,

@@ -6,7 +6,7 @@ import { can, type Permission } from "./permissions";
 /** True when the signed-in user may do this. Use it to hide or disable buttons. */
 export function useCan(permission: Permission) {
   const { user } = useAuth();
-  return user ? can(user.role, permission) : false;
+  return user ? can(user, permission) : false;
 }
 
 /** Renders its children only when the user has the permission. */

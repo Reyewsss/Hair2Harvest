@@ -111,9 +111,8 @@ function DeleteAccountDialog({
     <form className="space-y-4" onSubmit={submit}>
       <p className="text-sm text-muted-foreground">
         <strong className="text-foreground">{account.name}</strong> will lose
-        access
-        {account.hasIdDocument ? " and the uploaded ID will be deleted" : ""}.
-        This can't be undone.
+        access immediately. The account can be restored for 30 days; after that,
+        it and its ID document will be permanently deleted.
       </p>
       {otpSent ? (
         <p className="text-sm text-muted-foreground">
@@ -182,7 +181,7 @@ function DeleteAccountDialog({
               className="gap-2"
             >
               {busy ? <Loader2 className="size-4 animate-spin" /> : null}
-              Delete account
+              Schedule deletion
             </Button>
           </>
         ) : (
@@ -193,7 +192,7 @@ function DeleteAccountDialog({
             onClick={() => void requestOtp()}
           >
             {busy ? <Loader2 className="size-4 animate-spin" /> : null}
-            Send verification code
+            Send code to schedule deletion
           </Button>
         )}
       </div>
@@ -552,15 +551,6 @@ export function AccountManagementContent() {
     }
   };
 
-  const changeRole = (a: Account, role: Role) =>
-    track(a.id, "role", () =>
-      run(async () => replace(await accountsApi.update(a.id, { role })), {
-        type: "updated",
-        title: "Role updated",
-        message: `${a.name} is now ${ROLE_LABELS[role]}. They were signed out.`,
-      }),
-    );
-
   const editDetails = (a: Account) =>
     openModal({
       title: "Contact details and ID",
@@ -657,8 +647,8 @@ export function AccountManagementContent() {
               notifyAccountsChanged();
               showResult({
                 type: "deleted",
-                title: "Account deleted",
-                message: `${a.name} (${a.email}) was permanently removed.`,
+                title: "Deletion scheduled",
+                message: `${a.name} can be restored for 30 days before permanent deletion.`,
               });
             })
           }
@@ -720,33 +710,16 @@ export function AccountManagementContent() {
     </div>
   );
 
-  const roleControl = (a: Account) =>
-    a.id === me?.id || a.role === "superadmin" ? (
-      <span
-        className={cn(
-          "inline-flex rounded-xl px-2 py-0.5 text-xs font-medium",
-          roleTone[a.role],
-        )}
-      >
-        {ROLE_LABELS[a.role]}
-      </span>
-    ) : (
-      <select
-        aria-label={`Role for ${a.name}`}
-        value={a.role}
-        onChange={(e) => void changeRole(a, e.target.value as Role)}
-        disabled={Boolean(pending[a.id])}
-        className="h-8 rounded-md bg-secondary px-2 text-sm outline-none disabled:opacity-50"
-      >
-        {(Object.keys(ROLE_LABELS) as Role[])
-          .filter((r) => r !== "superadmin" || me?.role === "superadmin")
-          .map((r) => (
-            <option key={r} value={r}>
-              {ROLE_LABELS[r]}
-            </option>
-          ))}
-      </select>
-    );
+  const roleBadge = (a: Account) => (
+    <span
+      className={cn(
+        "inline-flex rounded-xl px-2 py-0.5 text-xs font-medium",
+        roleTone[a.role],
+      )}
+    >
+      {ROLE_LABELS[a.role]}
+    </span>
+  );
 
   const statusBadge = (a: Account) => {
     const status = statusOf(a);
@@ -912,7 +885,7 @@ export function AccountManagementContent() {
             <TableHeader>
               <TableRow>
                 <TableHead>Account</TableHead>
-                <TableHead>Role</TableHead>
+                <TableHead>System role</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Last active</TableHead>
                 <TableHead>Date added</TableHead>
@@ -937,7 +910,7 @@ export function AccountManagementContent() {
                     <TableCell className="whitespace-normal">
                       {identity(a)}
                     </TableCell>
-                    <TableCell>{roleControl(a)}</TableCell>
+                    <TableCell>{roleBadge(a)}</TableCell>
                     <TableCell>{statusBadge(a)}</TableCell>
                     <TableCell className="text-muted-foreground">
                       {dateText(a.lastLoginAt)}
@@ -971,9 +944,9 @@ export function AccountManagementContent() {
                 <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
                   <div className="col-span-2 min-w-0">
                     <dt className="text-[0.7rem] text-muted-foreground">
-                      Role
+                      System role
                     </dt>
-                    <dd className="mt-0.5">{roleControl(a)}</dd>
+                    <dd className="mt-0.5">{roleBadge(a)}</dd>
                   </div>
                   <div className="min-w-0">
                     <dt className="text-[0.7rem] text-muted-foreground">

@@ -177,7 +177,14 @@ export const login = async (req, res) => {
   }
 
   // Admins and staff need OTP — audit that the code was sent
-  if (OTP_ROLES.includes(user.role) || (user.role === "staff" && current().staffRequiresOtp)) {
+  const customPrivilegedAccess =
+    Array.isArray(user.permissions) &&
+    user.permissions.some((permission) => permission !== "monitoring:view");
+  if (
+    OTP_ROLES.includes(user.role) ||
+    customPrivilegedAccess ||
+    (user.role === "staff" && current().staffRequiresOtp)
+  ) {
     await sendCode(user, "login");
     await recordAudit({
       req,

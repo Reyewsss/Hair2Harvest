@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronLeft,
@@ -59,20 +59,44 @@ const backLink = (
 
 export function SupplierProfilePage({
   supplierId,
+  openEdit = false,
 }: {
   supplierId: string | undefined;
+  openEdit?: boolean;
 }) {
-  const { allSuppliers: suppliers, updateSupplier, logPickup, sendReminder, reviewSupplier, loading } =
-    useSuppliers();
+  const {
+    allSuppliers: suppliers,
+    updateSupplier,
+    logPickup,
+    sendReminder,
+    reviewSupplier,
+    loading,
+  } = useSuppliers();
   const mayEdit = useCan("suppliers:edit");
   const mayApprove = useCan("suppliers:approve");
 
   const [drawer, setDrawer] = useState<DrawerKind>(null);
+  const handledEditRequest = useRef<string | null>(null);
   const [submittingEdit, setSubmittingEdit] = useState(false);
   const [submittingSms, setSubmittingSms] = useState(false);
 
   const [liveHistory, setLiveHistory] = useState<any[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
+
+  useEffect(() => {
+    if (!openEdit) {
+      handledEditRequest.current = null;
+      return;
+    }
+    const requestKey = `${supplierId}:edit`;
+    if (loading || !supplierId || handledEditRequest.current === requestKey) {
+      return;
+    }
+    const supplier = suppliers.find((item) => item.id === supplierId);
+    if (!supplier) return;
+    handledEditRequest.current = requestKey;
+    if (mayEdit && !supplier.archivedAt) setDrawer("edit");
+  }, [loading, mayEdit, openEdit, supplierId, suppliers]);
 
   useEffect(() => {
     if (!supplierId) return;
@@ -126,7 +150,11 @@ export function SupplierProfilePage({
     try {
       await updateSupplier(supplier.id, formData);
       close();
-      showResult({ type: "updated", title: "Details saved", message: supplier.shopName });
+      showResult({
+        type: "updated",
+        title: "Details saved",
+        message: supplier.shopName,
+      });
     } catch (error: any) {
       showResult({
         type: "error",
@@ -199,7 +227,8 @@ export function SupplierProfilePage({
 
       {archived ? (
         <p className="rounded-lg bg-secondary px-4 py-3 text-sm text-muted-foreground">
-          This shop is archived. Restore it from the Contributors page to make changes.
+          This shop is archived. Restore it from the Contributors page to make
+          changes.
         </p>
       ) : !mayEdit ? (
         <p className="rounded-lg bg-secondary px-4 py-3 text-sm text-muted-foreground">
@@ -211,7 +240,9 @@ export function SupplierProfilePage({
         <ReviewPanel
           supplier={supplier}
           canApprove={canApprove}
-          onReview={(status, remarks) => reviewSupplier(supplier.id, status, remarks)}
+          onReview={(status, remarks) =>
+            reviewSupplier(supplier.id, status, remarks)
+          }
         />
       ) : canEdit && !canLog ? (
         <p className="rounded-lg bg-secondary px-4 py-3 text-sm text-muted-foreground">
@@ -380,7 +411,11 @@ export function SupplierProfilePage({
           onSubmit={(input) => {
             logPickup(supplier.id, input);
             close();
-            showResult({ type: "created", title: "Pickup logged", message: supplier.shopName });
+            showResult({
+              type: "created",
+              title: "Pickup logged",
+              message: supplier.shopName,
+            });
           }}
         />
       </Drawer>

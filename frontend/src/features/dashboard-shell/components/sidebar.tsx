@@ -28,8 +28,14 @@ import {
   useSidebar,
 } from "@/shared/ui/sidebar";
 import { workspaceNavigation, type NavigationItem } from "../data";
+import {
+  ACCOUNTS_HREF,
+  accountsTabs,
+  getActiveAccountTab,
+  isAccountSection,
+} from "@/features/accounts/data/accounts-tabs";
 import { useAuth } from "@/features/auth/context/auth-context";
-import { ROLE_LABELS, canAccessPath, isAdminRole } from "@/features/auth/permissions";
+import { ROLE_LABELS, can, canAccessPath } from "@/features/auth/permissions";
 // Adjust this path to where your inventory folder lives.
 import {
   INVENTORY_HREF,
@@ -38,10 +44,14 @@ import {
   isInventorySection,
 } from "@/features/inventory/data/inventory-tabs";
 import {
+  SCHEDULE_HREF,
+  getActiveScheduleTab,
   SUPPLIER_HREF,
   getActiveSupplierTab,
+  isScheduleSection,
   supplierTabs,
   isSupplierSection,
+  scheduleTabs,
 } from "@/features/suppliers/data/supplier-tabs";
 import {
   REPORTS_HREF,
@@ -112,7 +122,7 @@ function NavItem({ item }: { item: NavigationItem }) {
   // The Accounts tab shows the real number of accounts (admins only, matching the page itself).
   const isAccountsItem = item.href === "/accounts";
   const accountCount = useAccountCount(
-    isAccountsItem && isAdminRole(user?.role),
+    isAccountsItem && Boolean(user && can(user, "accounts:manage")),
     pathname,
   );
   const badge = isAccountsItem
@@ -165,20 +175,36 @@ function NavItem({ item }: { item: NavigationItem }) {
 // overview: false -> the row links to the first sub-page (there is no overview page).
 type NavGroupConfig = {
   overview: boolean;
+  toggleOnClick?: boolean;
   items: { value: string; label: string; href: string }[];
   isSection: (pathname: string) => boolean;
   activeItem: (pathname: string) => string | null;
 };
 
 const navGroups: Record<string, NavGroupConfig> = {
-  [SUPPLIER_HREF]: {
+  [ACCOUNTS_HREF]: {
     overview: true,
+    items: accountsTabs,
+    isSection: isAccountSection,
+    activeItem: getActiveAccountTab,
+  },
+  [SUPPLIER_HREF]: {
+    overview: false,
+    toggleOnClick: true,
     items: supplierTabs,
     isSection: isSupplierSection,
     activeItem: getActiveSupplierTab,
   },
+  [SCHEDULE_HREF]: {
+    overview: false,
+    toggleOnClick: true,
+    items: scheduleTabs,
+    isSection: isScheduleSection,
+    activeItem: getActiveScheduleTab,
+  },
   [INVENTORY_HREF]: {
-    overview: true,
+    overview: false,
+    toggleOnClick: true,
     items: inventoryTabs,
     isSection: isInventorySection,
     activeItem: getActiveInventoryTab,
@@ -205,7 +231,7 @@ function NavGroup({
   const { user } = useAuth();
   // Sub-pages the signed-in role may open (interns lose Schedule, Tracking and Rejected).
   const items = group.items.filter(
-    (sub) => !user || canAccessPath(user.role, sub.href),
+    (sub) => !user || canAccessPath(user, sub.href),
   );
   const isOverview = group.overview && pathname === item.href;
   const inSection = group.isSection(pathname);
@@ -215,6 +241,7 @@ function NavGroup({
 
   useEffect(() => {
     if (inSection) setOpen(true);
+    else if (group.toggleOnClick) setOpen(false);
   }, [inSection]);
 
   const closeMobile = () => {
@@ -275,14 +302,22 @@ function NavGroup({
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
-        isActive={isOverview}
+        isActive={isOverview || Boolean(group.toggleOnClick && inSection)}
         tooltip={item.name}
         className="h-auto [&_svg]:size-5"
         render={
           <DashboardLink
             href={linkHref}
             aria-current={isOverview ? "page" : undefined}
-            onClick={closeMobile}
+            aria-expanded={group.toggleOnClick ? open : undefined}
+            onClick={(event) => {
+              if (group.toggleOnClick) {
+                event.preventDefault();
+                setOpen((value) => !value);
+                return;
+              }
+              closeMobile();
+            }}
             className={cn(
               "group/nav flex h-12 w-full items-center gap-2.5 overflow-hidden rounded-xl py-2.5 pr-11 pl-3 text-muted-foreground hover:text-foreground",
               "transition-[width,padding] ease-linear",
@@ -340,7 +375,14 @@ const navigationSections: { label: string; hrefs: string[] }[] = [
   { label: "Overview", hrefs: ["/"] },
   {
     label: "Operations",
-    hrefs: ["/suppliers", "/inventory", "/machine", "/composting"],
+    hrefs: [
+      "/suppliers",
+      "/suppliers/schedule",
+      "/suppliers/tracking",
+      "/inventory",
+      "/machine",
+      "/composting",
+    ],
   },
   { label: "Management", hrefs: ["/accounts", "/security", "/reports"] },
 ];
@@ -379,7 +421,7 @@ export function DashboardSidebar() {
   };
   // Only list pages this role can open.
   const visibleNavigation = workspaceNavigation.filter(
-    (item) => !user || canAccessPath(user.role, item.href),
+    (item) => !user || canAccessPath(user, item.href),
   );
 
   return (
@@ -455,7 +497,9 @@ export function DashboardSidebar() {
                 aria-label="Account menu"
               >
                 <Avatar className="size-10 after:border-[0.15625rem]">
-                  {photo ? <AvatarImage src={photo} alt="" className="object-cover" /> : null}
+                  {photo ? (
+                    <AvatarImage src={photo} alt="" className="object-cover" />
+                  ) : null}
                   <AvatarFallback>{me.initials}</AvatarFallback>
                 </Avatar>
                 <div className="min-w-0 flex-1 text-left group-data-[collapsible=icon]:hidden">
@@ -484,7 +528,11 @@ export function DashboardSidebar() {
                   <User />
                   Profile Settings
                 </DropdownMenuItem>
-                <DropdownMenuItem render={<a href="/privacy" target="_blank" rel="noreferrer" />}>
+                <DropdownMenuItem
+                  render={
+                    <a href="/privacy" target="_blank" rel="noreferrer" />
+                  }
+                >
                   <FileText />
                   Privacy Notice
                 </DropdownMenuItem>

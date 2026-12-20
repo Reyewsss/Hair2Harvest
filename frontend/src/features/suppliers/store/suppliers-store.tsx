@@ -21,6 +21,7 @@ const getSnapshot = () => suppliers;
 export function useSuppliers() {
   const list = useSyncExternalStore(subscribe, getSnapshot);
   const [loading, setLoading] = useState(!loadedOnce);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -45,12 +46,12 @@ export function useSuppliers() {
 
   // 👇 NEW: pull fresh data from the server
   const refresh = async () => {
-    setLoading(true);
+    setRefreshing(true);
     try {
       const data = await suppliersApi.list();
       setSuppliers(data);
     } finally {
-      setLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -122,6 +123,7 @@ export function useSuppliers() {
     archivedSuppliers: archived,
     allSuppliers: list,
     loading,
+    refreshing,
     refresh, // 👈 new
     addSupplier,
     updateSupplier,

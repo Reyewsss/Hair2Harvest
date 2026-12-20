@@ -5,11 +5,13 @@ import {
   CalendarClock,
   CalendarDays,
   CalendarPlus,
+  Eye,
   ChevronDown,
   ChevronLeft,
   History,
   Loader2,
   MapPin,
+  MoreHorizontal,
   PackageCheck,
   Pencil,
   Phone,
@@ -49,6 +51,12 @@ import {
 import { ActionButton } from "../components/action-button";
 import { closeModal, confirm, openModal } from "@/shared/ui/modal";
 import { isDuplicateError, showResult } from "@/shared/ui/result-modal";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu";
 
 /** Native <select> with a real chevron icon inset from the right edge. */
 function SelectBox({
@@ -141,7 +149,9 @@ function EditPickupModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (rescheduled && isPast(editDate, editTime)) {
-      setTimeError("That time has passed. Choose the current time or a later one.");
+      setTimeError(
+        "That time has passed. Choose the current time or a later one.",
+      );
       return;
     }
     setSaving(true);
@@ -171,7 +181,8 @@ function EditPickupModal({
           <option value="">-- Unassigned --</option>
           {staffList.map((s) => (
             <option key={s.id ?? s._id} value={s.id ?? s._id}>
-              {s.name}{s.hasPhone === false ? " (no phone: SMS won't send)" : ""}
+              {s.name}
+              {s.hasPhone === false ? " (no phone: SMS won't send)" : ""}
             </option>
           ))}
         </SelectBox>
@@ -241,13 +252,26 @@ function staffNoticeLine(notice: StaffNotice) {
   if (!notice) return null;
   // "skipped" means the staff member chose not to get that kind of message, which isn't a failure.
   const describe = (channel: Channel, name: string) =>
-    channel.skipped ? `${name} off (their choice)` : channel.sent ? `${name} sent` : `${name} not sent (${channel.error ?? "unknown error"})`;
+    channel.skipped
+      ? `${name} off (their choice)`
+      : channel.sent
+        ? `${name} sent`
+        : `${name} not sent (${channel.error ?? "unknown error"})`;
   const parts = [describe(notice.sms, "SMS"), describe(notice.email, "email")];
   const fine = (channel: Channel) => channel.sent || channel.skipped;
-  return { ok: fine(notice.sms) && fine(notice.email), text: `Assigned staff: ${parts.join(", ")}.` };
+  return {
+    ok: fine(notice.sms) && fine(notice.email),
+    text: `Assigned staff: ${parts.join(", ")}.`,
+  };
 }
 
-export function PickupScheduleView() {
+type ScheduleTab = "overview" | "upcoming" | "overdue" | "archive";
+
+export function PickupScheduleView({
+  tab = "overview",
+}: {
+  tab?: ScheduleTab;
+}) {
   const { suppliers, allSuppliers } = useSuppliers();
   const [date, setDate] = useState(() => manilaNow().date);
   const [activePickups, setActivePickups] = useState<any[]>([]);
@@ -352,7 +376,8 @@ export function PickupScheduleView() {
 
     // Catch duplicates before hitting the server (the route list is for this same date).
     const alreadyScheduled = activePickups.some(
-      (p) => refId(p.supplierId) === selectedShop && p.scheduledTime === pickupTime,
+      (p) =>
+        refId(p.supplierId) === selectedShop && p.scheduledTime === pickupTime,
     );
     if (alreadyScheduled) {
       showResult({
@@ -383,7 +408,9 @@ export function PickupScheduleView() {
           type: "warning",
           title: "Pickup scheduled, but the SMS wasn't sent",
           message: `${result.sms.error || "The SMS gateway didn't accept the message."}${
-            staffNoticeLine(result?.staffNotice) ? ` ${staffNoticeLine(result?.staffNotice)!.text}` : ""
+            staffNoticeLine(result?.staffNotice)
+              ? ` ${staffNoticeLine(result?.staffNotice)!.text}`
+              : ""
           }`,
           details,
         });
@@ -478,23 +505,24 @@ export function PickupScheduleView() {
       description: `${shopName} · ${formatPickupDate(p.scheduledDate)} at ${formatPickupTime(p.scheduledTime)}. It moves to the Archived table and can be restored.`,
       confirmLabel: "Archive",
       cancelLabel: "Cancel",
-      onConfirm: () => track(p._id, "archive", async () => {
-        try {
-          await pickupsApi.archive(p._id);
-          await loadSchedule();
-          showResult({
-            type: "archived",
-            title: "Pickup archived",
-            message: `The ${formatPickupTime(p.scheduledTime)} pickup for ${shopName} was moved to Archived.`,
-          });
-        } catch (err: any) {
-          showResult({
-            type: "error",
-            title: "Couldn't archive pickup",
-            message: err?.message || "Please try again.",
-          });
-        }
-      }),
+      onConfirm: () =>
+        track(p._id, "archive", async () => {
+          try {
+            await pickupsApi.archive(p._id);
+            await loadSchedule();
+            showResult({
+              type: "archived",
+              title: "Pickup archived",
+              message: `The ${formatPickupTime(p.scheduledTime)} pickup for ${shopName} was moved to Archived.`,
+            });
+          } catch (err: any) {
+            showResult({
+              type: "error",
+              title: "Couldn't archive pickup",
+              message: err?.message || "Please try again.",
+            });
+          }
+        }),
     });
   };
 
@@ -527,23 +555,24 @@ export function PickupScheduleView() {
       confirmLabel: "Delete",
       cancelLabel: "Cancel",
       variant: "destructive",
-      onConfirm: () => track(p._id, "delete", async () => {
-        try {
-          await pickupsApi.remove(p._id);
-          await loadSchedule();
-          showResult({
-            type: "deleted",
-            title: "Pickup deleted",
-            message: `The ${formatPickupTime(p.scheduledTime)} pickup for ${shopName} was removed.`,
-          });
-        } catch (err: any) {
-          showResult({
-            type: "error",
-            title: "Couldn't delete pickup",
-            message: err?.message || "Please try again.",
-          });
-        }
-      }),
+      onConfirm: () =>
+        track(p._id, "delete", async () => {
+          try {
+            await pickupsApi.remove(p._id);
+            await loadSchedule();
+            showResult({
+              type: "deleted",
+              title: "Pickup deleted",
+              message: `The ${formatPickupTime(p.scheduledTime)} pickup for ${shopName} was removed.`,
+            });
+          } catch (err: any) {
+            showResult({
+              type: "error",
+              title: "Couldn't delete pickup",
+              message: err?.message || "Please try again.",
+            });
+          }
+        }),
     });
   };
 
@@ -562,6 +591,11 @@ export function PickupScheduleView() {
     ref && typeof ref === "object" ? ref : supplierById.get(String(ref));
   const resolveStaff = (ref: any) =>
     ref && typeof ref === "object" ? ref : staffById.get(String(ref));
+  const shopHref = (ref: any) => {
+    const shop = resolveShop(ref);
+    const id = shop?.id ?? shop?.code ?? shop?._id ?? refId(ref);
+    return id ? `/suppliers/${encodeURIComponent(String(id))}` : "/suppliers";
+  };
 
   const unassignedCount = activePickups.filter(
     (p) => !resolveStaff(p.assignedTo),
@@ -575,51 +609,75 @@ export function PickupScheduleView() {
   // turns overdue without a reload. Both sides are Philippine time.
   const isOverdue = (p: any) =>
     p.status === "scheduled" &&
-    `${p.scheduledDate?.slice(0, 10)}T${p.scheduledTime}` < `${now.date}T${now.time}`;
+    `${p.scheduledDate?.slice(0, 10)}T${p.scheduledTime}` <
+      `${now.date}T${now.time}`;
 
-  // Active pickups on dates other than the one selected above.
+  const routePickups = activePickups.filter((p) => !isOverdue(p));
+  const overduePickups = allActive.filter(isOverdue);
+
+  // Upcoming pickups exclude overdue items, which have their own view.
   const upcomingPickups = allActive.filter(
-    (p) => p.scheduledDate?.slice(0, 10) !== date,
+    (p) => !isOverdue(p) && p.scheduledDate?.slice(0, 10) !== date,
   );
 
   // 10 rows per table
-  const activePaged = usePaged(activePickups);
+  const activePaged = usePaged(routePickups);
   const upcomingPaged = usePaged(upcomingPickups);
+  const overduePaged = usePaged(overduePickups);
   const pastPaged = usePaged(pastPickups);
   const archivedPaged = usePaged(archivedPickups);
 
-  // Edit / Archive / Delete for a scheduled pickup, shared by both active tables.
-  // Each button spins while its own action runs; the row's other buttons lock meanwhile.
+  // Shared pickup actions for the active schedule tables.
   const renderActions = (p: any) => {
     const running = pending[p._id];
-    return p.status === "scheduled" ? (
+    return (
       <div className="inline-flex items-center gap-1">
-        <ActionButton
-          icon={Pencil}
-          label="Edit"
-          tone="default"
-          disabled={Boolean(running)}
-          onClick={() => handleEdit(p)}
-        />
-        <ActionButton
-          icon={Archive}
-          label="Archive"
-          tone="muted"
-          loading={running === "archive"}
-          disabled={Boolean(running)}
-          onClick={() => handleArchive(p)}
-        />
-        <ActionButton
-          icon={Trash2}
-          label="Delete"
-          tone="danger"
-          loading={running === "delete"}
-          disabled={Boolean(running)}
-          onClick={() => handleDelete(p)}
-        />
+        <SupplierLink
+          href={shopHref(p.supplierId)}
+          title="See shop details"
+          aria-label="See shop details"
+          className="inline-flex size-8 items-center justify-center rounded-md text-sky-600 transition-colors hover:bg-sky-50 hover:text-sky-700 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none dark:text-sky-400 dark:hover:bg-sky-950/40"
+        >
+          <Eye className="size-4" />
+        </SupplierLink>
+        {p.status === "scheduled" ? (
+          <>
+            <ActionButton
+              icon={Pencil}
+              label="Update pickup"
+              title="Update pickup"
+              tone="muted"
+              iconOnly
+              className="text-amber-600 hover:bg-amber-50 hover:text-amber-700 dark:text-amber-400 dark:hover:bg-amber-950/40"
+              disabled={Boolean(running)}
+              onClick={() => handleEdit(p)}
+            />
+            <ActionButton
+              icon={Archive}
+              label="Archive pickup"
+              title="Archive pickup"
+              tone="muted"
+              iconOnly
+              className="text-orange-600 hover:bg-orange-50 hover:text-orange-700 dark:text-orange-400 dark:hover:bg-orange-950/40"
+              loading={running === "archive"}
+              disabled={Boolean(running)}
+              onClick={() => handleArchive(p)}
+            />
+            <MoreOptionsMenu>
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={Boolean(running)}
+                onClick={() => handleDelete(p)}
+              >
+                <Trash2 className="text-rose-600 dark:text-rose-400" />
+                Delete
+              </DropdownMenuItem>
+            </MoreOptionsMenu>
+          </>
+        ) : (
+          <span className="px-2 text-xs text-muted-foreground">Locked</span>
+        )}
       </div>
-    ) : (
-      <span className="text-xs text-muted-foreground">Locked</span>
     );
   };
 
@@ -634,433 +692,592 @@ export function PickupScheduleView() {
           <ChevronLeft className="size-4" /> All suppliers
         </SupplierLink>
         <div className="space-y-1">
-          <h1 className="text-2xl font-semibold">Collection Scheduling</h1>
+          <h1 className="text-2xl font-semibold">
+            {tab === "overview"
+              ? "Schedule Overview"
+              : tab === "upcoming"
+                ? "Upcoming Schedule"
+                : tab === "overdue"
+                  ? "Overdue Schedule"
+                  : "Schedule Archive"}
+          </h1>
           <p className="text-muted-foreground">
-            Plan routes, assign staff, and notify shops via SMS.
+            {tab === "overview"
+              ? "Plan routes, assign staff, and notify shops via SMS."
+              : tab === "upcoming"
+                ? "View and manage pickups scheduled for upcoming dates."
+                : tab === "overdue"
+                  ? "Manage pickups that have passed their scheduled time."
+                  : "Restore archived pickups or permanently delete them."}
           </p>
         </div>
       </div>
 
-      {/* Summary */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          icon={CalendarDays}
-          label={isToday ? "Scheduled today" : "Scheduled on date"}
-          value={loading ? "…" : activePickups.length}
-          note={formatPickupDate(date)}
-          tone="primary"
-        />
-        <StatCard
-          icon={UserX}
-          label="Unassigned"
-          value={loading ? "…" : unassignedCount}
-          note={
-            unassignedCount > 0 ? "Needs a staff member" : "All pickups covered"
-          }
-          tone={unassignedCount > 0 ? "warning" : "default"}
-        />
-        <StatCard
-          icon={PackageCheck}
-          label="Delivered"
-          value={loading ? "…" : deliveredCount}
-          note="From past pickups"
-          tone="success"
-        />
-        <StatCard
-          icon={History}
-          label="Old records"
-          value={loading ? "…" : pastPickups.length}
-          note={`${enrolledShops.length} enrolled shops`}
-        />
-      </div>
-
-      {/* Schedule form */}
-      <SectionCard
-        icon={CalendarPlus}
-        title="Schedule a pickup"
-        description="The shop receives an SMS once the pickup is saved."
-      >
-        <form
-          onSubmit={handleSchedule}
-          className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-5 lg:items-end"
-        >
-          <div className="min-w-0">
-            <Field label="Select Shop">
-              <SelectBox
-                value={selectedShop}
-                onChange={(e) => setSelectedShop(e.target.value)}
-                required
-              >
-                <option value="">-- Choose --</option>
-                {enrolledShops.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.shopName} ({s.street})
-                  </option>
-                ))}
-              </SelectBox>
-            </Field>
+      {tab === "overview" ? (
+        <>
+          {/* Summary */}
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              icon={CalendarDays}
+              label={isToday ? "Scheduled today" : "Scheduled on date"}
+              value={loading ? "…" : activePickups.length}
+              note={formatPickupDate(date)}
+              tone="primary"
+            />
+            <StatCard
+              icon={UserX}
+              label="Unassigned"
+              value={loading ? "…" : unassignedCount}
+              note={
+                unassignedCount > 0
+                  ? "Needs a staff member"
+                  : "All pickups covered"
+              }
+              tone={unassignedCount > 0 ? "warning" : "default"}
+            />
+            <StatCard
+              icon={PackageCheck}
+              label="Delivered"
+              value={loading ? "…" : deliveredCount}
+              note="From past pickups"
+              tone="success"
+            />
+            <StatCard
+              icon={History}
+              label="Old records"
+              value={loading ? "…" : pastPickups.length}
+              note={`${enrolledShops.length} enrolled shops`}
+            />
           </div>
 
-          <div className="min-w-0">
-            <Field label="Assign Staff">
-              <SelectBox
-                value={assignedTo}
-                onChange={(e) => setAssignedTo(e.target.value)}
-              >
-                <option value="">-- Unassigned --</option>
-                {staffList.map((s) => (
-                  <option key={s.id ?? s._id} value={s.id ?? s._id}>
-                    {s.name}{s.hasPhone === false ? " (no phone: SMS won't send)" : ""}
-                  </option>
-                ))}
-              </SelectBox>
-            </Field>
-          </div>
-
-          <div className="min-w-0">
-            <Field label="Frequency">
-              <SelectBox
-                value={frequency}
-                onChange={(e) => setFrequency(e.target.value)}
-              >
-                <option value="none">Manual</option>
-                <option value="daily">Daily</option>
-                <option value="twice-weekly">Twice Weekly</option>
-                <option value="weekly">Weekly</option>
-              </SelectBox>
-            </Field>
-          </div>
-
-          <div className="min-w-0">
-            <Field label="Date">
-              <input
-                type="date"
-                className={`${fieldClass} h-11 w-full`}
-                value={date}
-                min={now.date}
-                onChange={(e) => setDate(e.target.value)}
-                required
-              />
-            </Field>
-          </div>
-
-          <div className="min-w-0">
-            <Field label="Time">
-              <input
-                type="time"
-                className={`${fieldClass} h-11 w-full`}
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-                required
-              />
-            </Field>
-          </div>
-
-          <div className="flex flex-col gap-3 border-t pt-4 sm:col-span-2 sm:flex-row sm:items-center sm:justify-between lg:col-span-5">
-            <p className="text-sm text-muted-foreground">
-              {selectedShop
-                ? `Pickup on ${formatPickupDate(date)} at ${formatPickupTime(time)}.`
-                : "Choose a shop to schedule a pickup."}
-            </p>
-            <Button
-              type="submit"
-              disabled={submitting}
-              className="h-10 gap-2 px-4"
+          {/* Schedule form */}
+          <SectionCard
+            icon={CalendarPlus}
+            title="Schedule a pickup"
+            description="The shop receives an SMS once the pickup is saved."
+          >
+            <form
+              onSubmit={handleSchedule}
+              className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-5 lg:items-end"
             >
-              {submitting ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <CalendarPlus className="size-4" />
-              )}
-              {submitting ? "Scheduling..." : "Schedule & Notify"}
-            </Button>
-          </div>
-        </form>
-      </SectionCard>
+              <div className="min-w-0">
+                <Field label="Select Shop">
+                  <SelectBox
+                    value={selectedShop}
+                    onChange={(e) => setSelectedShop(e.target.value)}
+                    required
+                  >
+                    <option value="">-- Choose --</option>
+                    {enrolledShops.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.shopName} ({s.street})
+                      </option>
+                    ))}
+                  </SelectBox>
+                </Field>
+              </div>
 
-      {/* Active route */}
-      <SectionCard
-        icon={Route}
-        title={`Route for ${formatPickupDate(date)}`}
-        description="Pickups for the selected date."
-        aside={<CountPill>{activePickups.length} scheduled</CountPill>}
-      >
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="pl-5">Time</TableHead>
-              <TableHead>Shop</TableHead>
-              <TableHead>Assigned Staff</TableHead>
-              <TableHead>Contact</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="pr-5 text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {loading ? (
-              <TableSkeleton colSpan={6} />
-            ) : activePickups.length === 0 ? (
-              <TableEmpty
-                colSpan={6}
-                icon={CalendarDays}
-                title="No pickups scheduled for this day"
-                description="Use the form above to add one, or pick another date."
-              />
-            ) : (
-              activePaged.rows.map((p) => {
-                const shop = resolveShop(p.supplierId);
-                return (
-                  <TableRow key={p._id}>
-                    <TableCell className="pl-5">
-                      <span className="inline-flex rounded-md bg-secondary px-2 py-1 text-sm font-medium tabular-nums">
+              <div className="min-w-0">
+                <Field label="Assign Staff">
+                  <SelectBox
+                    value={assignedTo}
+                    onChange={(e) => setAssignedTo(e.target.value)}
+                  >
+                    <option value="">-- Unassigned --</option>
+                    {staffList.map((s) => (
+                      <option key={s.id ?? s._id} value={s.id ?? s._id}>
+                        {s.name}
+                        {s.hasPhone === false
+                          ? " (no phone: SMS won't send)"
+                          : ""}
+                      </option>
+                    ))}
+                  </SelectBox>
+                </Field>
+              </div>
+
+              <div className="min-w-0">
+                <Field label="Frequency">
+                  <SelectBox
+                    value={frequency}
+                    onChange={(e) => setFrequency(e.target.value)}
+                  >
+                    <option value="none">Manual</option>
+                    <option value="daily">Daily</option>
+                    <option value="twice-weekly">Twice Weekly</option>
+                    <option value="weekly">Weekly</option>
+                  </SelectBox>
+                </Field>
+              </div>
+
+              <div className="min-w-0">
+                <Field label="Date">
+                  <input
+                    type="date"
+                    className={`${fieldClass} h-11 w-full`}
+                    value={date}
+                    min={now.date}
+                    onChange={(e) => setDate(e.target.value)}
+                    required
+                  />
+                </Field>
+              </div>
+
+              <div className="min-w-0">
+                <Field label="Time">
+                  <input
+                    type="time"
+                    className={`${fieldClass} h-11 w-full`}
+                    value={time}
+                    onChange={(e) => setTime(e.target.value)}
+                    required
+                  />
+                </Field>
+              </div>
+
+              <div className="flex flex-col gap-3 border-t pt-4 sm:col-span-2 sm:flex-row sm:items-center sm:justify-between lg:col-span-5">
+                <p className="text-sm text-muted-foreground">
+                  {selectedShop
+                    ? `Pickup on ${formatPickupDate(date)} at ${formatPickupTime(time)}.`
+                    : "Choose a shop to schedule a pickup."}
+                </p>
+                <Button
+                  type="submit"
+                  disabled={submitting}
+                  className="h-10 gap-2 px-4"
+                >
+                  {submitting ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <CalendarPlus className="size-4" />
+                  )}
+                  {submitting ? "Scheduling..." : "Schedule & Notify"}
+                </Button>
+              </div>
+            </form>
+          </SectionCard>
+
+          {/* Active route */}
+          <SectionCard
+            icon={Route}
+            title={`Route for ${formatPickupDate(date)}`}
+            description="Pickups for the selected date."
+            aside={<CountPill>{routePickups.length} scheduled</CountPill>}
+          >
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-5">Time</TableHead>
+                  <TableHead>Shop</TableHead>
+                  <TableHead>Assigned Staff</TableHead>
+                  <TableHead>Contact</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="pr-5 text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {loading ? (
+                  <TableSkeleton colSpan={6} />
+                ) : routePickups.length === 0 ? (
+                  <TableEmpty
+                    colSpan={6}
+                    icon={CalendarDays}
+                    title="No pickups scheduled for this day"
+                    description="Use the form above to add one, or pick another date."
+                  />
+                ) : (
+                  activePaged.rows.map((p) => {
+                    const shop = resolveShop(p.supplierId);
+                    return (
+                      <TableRow key={p._id}>
+                        <TableCell className="pl-5">
+                          <span className="inline-flex rounded-md bg-secondary px-2 py-1 text-sm font-medium tabular-nums">
+                            {formatPickupTime(p.scheduledTime)}
+                          </span>
+                        </TableCell>
+                        <TableCell>
+                          <p className="font-medium">
+                            {shop?.shopName || "[deleted supplier]"}
+                          </p>
+                          {shop?.street ? (
+                            <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                              <MapPin className="size-3" /> {shop.street}
+                            </p>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>
+                          <PersonCell name={resolveStaff(p.assignedTo)?.name} />
+                        </TableCell>
+                        <TableCell>
+                          {shop?.phone ? (
+                            <a
+                              href={`tel:${shop.phone}`}
+                              className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+                            >
+                              <Phone className="size-3.5" /> {shop.phone}
+                            </a>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <PickupStatusBadge status={p.status} />
+                          </div>
+                        </TableCell>
+                        <TableCell className="pr-5 text-right">
+                          {renderActions(p)}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+            <TablePager {...activePaged} />
+          </SectionCard>
+        </>
+      ) : null}
+
+      {tab === "upcoming" ? (
+        <>
+          {/* Upcoming — other dates */}
+          <SectionCard
+            icon={CalendarClock}
+            title="Upcoming Schedule"
+            description="Active pickups on other dates."
+            aside={<CountPill>{upcomingPickups.length} upcoming</CountPill>}
+          >
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-5">Date</TableHead>
+                  <TableHead>Time</TableHead>
+                  <TableHead>Shop</TableHead>
+                  <TableHead>Assigned Staff</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="pr-5 text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {loading && allActive.length === 0 ? (
+                  <TableSkeleton colSpan={6} />
+                ) : upcomingPickups.length === 0 ? (
+                  <TableEmpty
+                    colSpan={6}
+                    icon={CalendarClock}
+                    title="No pickups on other dates"
+                    description="Pickups scheduled for other days will show up here."
+                  />
+                ) : (
+                  upcomingPaged.rows.map((p) => {
+                    const shop = resolveShop(p.supplierId);
+                    return (
+                      <TableRow key={p._id}>
+                        <TableCell className="pl-5 tabular-nums">
+                          {formatPickupDate(
+                            p.scheduledDate,
+                            "EEE, MMM d, yyyy",
+                          )}
+                        </TableCell>
+                        <TableCell className="tabular-nums text-muted-foreground">
+                          {formatPickupTime(p.scheduledTime)}
+                        </TableCell>
+                        <TableCell>
+                          <p className="font-medium">
+                            {shop?.shopName || "[deleted supplier]"}
+                          </p>
+                          {shop?.street ? (
+                            <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                              <MapPin className="size-3" /> {shop.street}
+                            </p>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>
+                          <PersonCell name={resolveStaff(p.assignedTo)?.name} />
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <PickupStatusBadge status={p.status} />
+                          </div>
+                        </TableCell>
+                        <TableCell className="pr-5 text-right">
+                          {renderActions(p)}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+            <TablePager {...upcomingPaged} />
+          </SectionCard>
+        </>
+      ) : null}
+
+      {tab === "overdue" ? (
+        <>
+          <SectionCard
+            icon={CalendarClock}
+            title="Overdue Schedule"
+            description="Scheduled pickups past their due date and time."
+            aside={<CountPill>{overduePickups.length} overdue</CountPill>}
+          >
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-5">Date</TableHead>
+                  <TableHead>Time</TableHead>
+                  <TableHead>Shop</TableHead>
+                  <TableHead>Assigned Staff</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="pr-5 text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {loading && allActive.length === 0 ? (
+                  <TableSkeleton colSpan={6} />
+                ) : overduePickups.length === 0 ? (
+                  <TableEmpty
+                    colSpan={6}
+                    icon={CalendarClock}
+                    title="No overdue pickups"
+                    description="Scheduled pickups past their date and time will appear here."
+                  />
+                ) : (
+                  overduePaged.rows.map((p) => {
+                    const shop = resolveShop(p.supplierId);
+                    return (
+                      <TableRow key={p._id}>
+                        <TableCell className="pl-5 tabular-nums">
+                          {formatPickupDate(
+                            p.scheduledDate,
+                            "EEE, MMM d, yyyy",
+                          )}
+                        </TableCell>
+                        <TableCell className="tabular-nums text-muted-foreground">
+                          {formatPickupTime(p.scheduledTime)}
+                        </TableCell>
+                        <TableCell>
+                          <p className="font-medium">
+                            {shop?.shopName || "[deleted supplier]"}
+                          </p>
+                          {shop?.street ? (
+                            <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                              <MapPin className="size-3" /> {shop.street}
+                            </p>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>
+                          <PersonCell name={resolveStaff(p.assignedTo)?.name} />
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <PickupStatusBadge status={p.status} />
+                            <span className="rounded-full bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive">
+                              Overdue
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="pr-5 text-right">
+                          {renderActions(p)}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+            <TablePager {...overduePaged} />
+          </SectionCard>
+        </>
+      ) : null}
+
+      {tab === "overview" ? (
+        <>
+          {/* Past records */}
+          <SectionCard
+            icon={History}
+            title="Old Records"
+            description="Past pickups across all dates."
+            aside={<CountPill>{pastPickups.length} records</CountPill>}
+          >
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-5">Date</TableHead>
+                  <TableHead>Shop</TableHead>
+                  <TableHead>Assigned Staff</TableHead>
+                  <TableHead>Time</TableHead>
+                  <TableHead className="pr-5">Status</TableHead>
+                  <TableHead className="pr-5 text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {loading && pastPickups.length === 0 ? (
+                  <TableSkeleton colSpan={6} />
+                ) : pastPickups.length === 0 ? (
+                  <TableEmpty
+                    colSpan={6}
+                    icon={History}
+                    title="No old records found"
+                    description="Completed and past pickups will appear here."
+                  />
+                ) : (
+                  pastPaged.rows.map((p) => (
+                    <TableRow key={p._id}>
+                      <TableCell className="pl-5 tabular-nums">
+                        {formatPickupDate(p.scheduledDate, "MMM d, yyyy")}
+                      </TableCell>
+                      <TableCell className="font-medium">
+                        {resolveShop(p.supplierId)?.shopName ||
+                          "[deleted supplier]"}
+                      </TableCell>
+                      <TableCell>
+                        <PersonCell name={resolveStaff(p.assignedTo)?.name} />
+                      </TableCell>
+                      <TableCell className="tabular-nums text-muted-foreground">
                         {formatPickupTime(p.scheduledTime)}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <p className="font-medium">
-                        {shop?.shopName || "[deleted supplier]"}
-                      </p>
-                      {shop?.street ? (
-                        <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                          <MapPin className="size-3" /> {shop.street}
-                        </p>
-                      ) : null}
-                    </TableCell>
-                    <TableCell>
-                      <PersonCell name={resolveStaff(p.assignedTo)?.name} />
-                    </TableCell>
-                    <TableCell>
-                      {shop?.phone ? (
-                        <a
-                          href={`tel:${shop.phone}`}
-                          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-                        >
-                          <Phone className="size-3.5" /> {shop.phone}
-                        </a>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      </TableCell>
+                      <TableCell className="pr-5">
                         <PickupStatusBadge status={p.status} />
-                        {isOverdue(p) ? (
-                          <span className="rounded-full bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive">
-                            Overdue
-                          </span>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                    <TableCell className="pr-5 text-right">
-                      {renderActions(p)}
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
-        <TablePager {...activePaged} />
-      </SectionCard>
+                      </TableCell>
+                      <TableCell className="pr-5 text-right">
+                        <ScheduleViewAction
+                          supplierRef={p.supplierId}
+                          shopHref={shopHref}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+            <TablePager {...pastPaged} />
+          </SectionCard>
+        </>
+      ) : null}
 
-      {/* Upcoming — other dates */}
-      <SectionCard
-        icon={CalendarClock}
-        title="Upcoming Schedule"
-        description="Active pickups on other dates."
-        aside={<CountPill>{upcomingPickups.length} upcoming</CountPill>}
-      >
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="pl-5">Date</TableHead>
-              <TableHead>Time</TableHead>
-              <TableHead>Shop</TableHead>
-              <TableHead>Assigned Staff</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="pr-5 text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {loading && allActive.length === 0 ? (
-              <TableSkeleton colSpan={6} />
-            ) : upcomingPickups.length === 0 ? (
-              <TableEmpty
-                colSpan={6}
-                icon={CalendarClock}
-                title="No pickups on other dates"
-                description="Pickups scheduled for other days will show up here."
-              />
-            ) : (
-              upcomingPaged.rows.map((p) => {
-                const shop = resolveShop(p.supplierId);
-                return (
-                  <TableRow key={p._id}>
-                    <TableCell className="pl-5 tabular-nums">
-                      {formatPickupDate(p.scheduledDate, "EEE, MMM d, yyyy")}
-                    </TableCell>
-                    <TableCell className="tabular-nums text-muted-foreground">
-                      {formatPickupTime(p.scheduledTime)}
-                    </TableCell>
-                    <TableCell>
-                      <p className="font-medium">
-                        {shop?.shopName || "[deleted supplier]"}
-                      </p>
-                      {shop?.street ? (
-                        <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                          <MapPin className="size-3" /> {shop.street}
-                        </p>
-                      ) : null}
-                    </TableCell>
-                    <TableCell>
-                      <PersonCell name={resolveStaff(p.assignedTo)?.name} />
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <PickupStatusBadge status={p.status} />
-                        {isOverdue(p) ? (
-                          <span className="rounded-full bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive">
-                            Overdue
-                          </span>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                    <TableCell className="pr-5 text-right">
-                      {renderActions(p)}
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
-        <TablePager {...upcomingPaged} />
-      </SectionCard>
-
-      {/* Past records */}
-      <SectionCard
-        icon={History}
-        title="Old Records"
-        description="Past pickups across all dates."
-        aside={<CountPill>{pastPickups.length} records</CountPill>}
-      >
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="pl-5">Date</TableHead>
-              <TableHead>Shop</TableHead>
-              <TableHead>Assigned Staff</TableHead>
-              <TableHead>Time</TableHead>
-              <TableHead className="pr-5">Status</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {loading && pastPickups.length === 0 ? (
-              <TableSkeleton colSpan={5} />
-            ) : pastPickups.length === 0 ? (
-              <TableEmpty
-                colSpan={5}
-                icon={History}
-                title="No old records found"
-                description="Completed and past pickups will appear here."
-              />
-            ) : (
-              pastPaged.rows.map((p) => (
-                <TableRow key={p._id}>
-                  <TableCell className="pl-5 tabular-nums">
-                    {formatPickupDate(p.scheduledDate, "MMM d, yyyy")}
-                  </TableCell>
-                  <TableCell className="font-medium">
-                    {resolveShop(p.supplierId)?.shopName ||
-                      "[deleted supplier]"}
-                  </TableCell>
-                  <TableCell>
-                    <PersonCell name={resolveStaff(p.assignedTo)?.name} />
-                  </TableCell>
-                  <TableCell className="tabular-nums text-muted-foreground">
-                    {formatPickupTime(p.scheduledTime)}
-                  </TableCell>
-                  <TableCell className="pr-5">
-                    <PickupStatusBadge status={p.status} />
-                  </TableCell>
+      {tab === "archive" ? (
+        <>
+          {/* Archived */}
+          <SectionCard
+            icon={Archive}
+            title="Archived"
+            description="Archived pickups. Restore them or delete them for good."
+            aside={<CountPill>{archivedPickups.length} archived</CountPill>}
+          >
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-5">Date</TableHead>
+                  <TableHead>Time</TableHead>
+                  <TableHead>Shop</TableHead>
+                  <TableHead>Assigned Staff</TableHead>
+                  <TableHead className="pr-5 text-right">Actions</TableHead>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-        <TablePager {...pastPaged} />
-      </SectionCard>
-
-      {/* Archived */}
-      <SectionCard
-        icon={Archive}
-        title="Archived"
-        description="Archived pickups. Restore them or delete them for good."
-        aside={<CountPill>{archivedPickups.length} archived</CountPill>}
-      >
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="pl-5">Date</TableHead>
-              <TableHead>Time</TableHead>
-              <TableHead>Shop</TableHead>
-              <TableHead>Assigned Staff</TableHead>
-              <TableHead className="pr-5 text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {loading && archivedPickups.length === 0 ? (
-              <TableSkeleton colSpan={5} />
-            ) : archivedPickups.length === 0 ? (
-              <TableEmpty
-                colSpan={5}
-                icon={Archive}
-                title="No archived pickups"
-                description="Archive a scheduled pickup to keep it here without deleting it."
-              />
-            ) : (
-              archivedPaged.rows.map((p) => (
-                <TableRow key={p._id}>
-                  <TableCell className="pl-5 tabular-nums">
-                    {formatPickupDate(p.scheduledDate, "MMM d, yyyy")}
-                  </TableCell>
-                  <TableCell className="tabular-nums text-muted-foreground">
-                    {formatPickupTime(p.scheduledTime)}
-                  </TableCell>
-                  <TableCell className="font-medium">
-                    {resolveShop(p.supplierId)?.shopName ||
-                      "[deleted supplier]"}
-                  </TableCell>
-                  <TableCell>
-                    <PersonCell name={resolveStaff(p.assignedTo)?.name} />
-                  </TableCell>
-                  <TableCell className="pr-5 text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <ActionButton
-                        icon={ArchiveRestore}
-                        label="Restore"
-                        tone="success"
-                        loading={pending[p._id] === "restore"}
-                        disabled={Boolean(pending[p._id])}
-                        onClick={() => track(p._id, "restore", () => handleRestore(p))}
-                      />
-                      <ActionButton
-                        icon={Trash2}
-                        label="Delete"
-                        tone="danger"
-                        loading={pending[p._id] === "delete"}
-                        disabled={Boolean(pending[p._id])}
-                        onClick={() => handleDelete(p)}
-                      />
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-        <TablePager {...archivedPaged} />
-      </SectionCard>
+              </TableHeader>
+              <TableBody>
+                {loading && archivedPickups.length === 0 ? (
+                  <TableSkeleton colSpan={5} />
+                ) : archivedPickups.length === 0 ? (
+                  <TableEmpty
+                    colSpan={5}
+                    icon={Archive}
+                    title="No archived pickups"
+                    description="Archive a scheduled pickup to keep it here without deleting it."
+                  />
+                ) : (
+                  archivedPaged.rows.map((p) => (
+                    <TableRow key={p._id}>
+                      <TableCell className="pl-5 tabular-nums">
+                        {formatPickupDate(p.scheduledDate, "MMM d, yyyy")}
+                      </TableCell>
+                      <TableCell className="tabular-nums text-muted-foreground">
+                        {formatPickupTime(p.scheduledTime)}
+                      </TableCell>
+                      <TableCell className="font-medium">
+                        {resolveShop(p.supplierId)?.shopName ||
+                          "[deleted supplier]"}
+                      </TableCell>
+                      <TableCell>
+                        <PersonCell name={resolveStaff(p.assignedTo)?.name} />
+                      </TableCell>
+                      <TableCell className="pr-5 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <ScheduleViewAction
+                            supplierRef={p.supplierId}
+                            shopHref={shopHref}
+                          />
+                          <MoreOptionsMenu>
+                            <DropdownMenuItem
+                              disabled={Boolean(pending[p._id])}
+                              onClick={() =>
+                                void track(p._id, "restore", () =>
+                                  handleRestore(p),
+                                )
+                              }
+                            >
+                              <ArchiveRestore className="text-emerald-600 dark:text-emerald-400" />
+                              Restore
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              variant="destructive"
+                              disabled={Boolean(pending[p._id])}
+                              onClick={() => handleDelete(p)}
+                            >
+                              <Trash2 className="text-rose-600 dark:text-rose-400" />
+                              Delete
+                            </DropdownMenuItem>
+                          </MoreOptionsMenu>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+            <TablePager {...archivedPaged} />
+          </SectionCard>
+        </>
+      ) : null}
     </div>
+  );
+}
+
+function ScheduleViewAction({
+  supplierRef,
+  shopHref,
+}: {
+  supplierRef: any;
+  shopHref: (ref: any) => string;
+}) {
+  return (
+    <SupplierLink
+      href={shopHref(supplierRef)}
+      title="See shop details"
+      aria-label="See shop details"
+      className="inline-flex size-8 items-center justify-center rounded-md text-sky-600 transition-colors hover:bg-sky-50 hover:text-sky-700 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none dark:text-sky-400 dark:hover:bg-sky-950/40"
+    >
+      <Eye className="size-4" />
+    </SupplierLink>
+  );
+}
+
+function MoreOptionsMenu({ children }: { children: React.ReactNode }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        type="button"
+        title="More options"
+        aria-label="More options"
+        className="inline-flex size-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-secondary hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none dark:text-slate-400 dark:hover:text-slate-200"
+      >
+        <MoreHorizontal className="size-4" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="astrix-dashboard min-w-44">
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

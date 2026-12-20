@@ -3,12 +3,30 @@
 export type Role = "superadmin" | "admin" | "operator" | "staff";
 export type Permission =
   | "accounts:manage"
+  | "audit:view"
   | "suppliers:edit"
   | "suppliers:approve"
   | "inventory:edit"
   | "security:manage"
   | "monitoring:view" // see the Machine and Compost pages (every role)
   | "monitoring:control"; // start/stop, simulate, change batches (not Staff)
+
+export type PermissionSubject = Role | { role: Role; permissions?: Permission[] };
+
+export const permissionOptions: {
+  value: Permission;
+  label: string;
+  description: string;
+}[] = [
+  { value: "accounts:manage", label: "Manage accounts", description: "Create accounts, manage access and restore deleted accounts." },
+  { value: "audit:view", label: "View audit log", description: "Read account, security and system activity history." },
+  { value: "suppliers:edit", label: "Manage contributors", description: "Edit, archive and restore contributor shops." },
+  { value: "suppliers:approve", label: "Review contributors", description: "Approve or reject candidate shops." },
+  { value: "inventory:edit", label: "Manage inventory", description: "Record and manage inventory operations." },
+  { value: "security:manage", label: "Manage security", description: "View and update security settings." },
+  { value: "monitoring:view", label: "View monitoring", description: "View machine and composting dashboards." },
+  { value: "monitoring:control", label: "Control monitoring", description: "Start, stop and control machine simulations." },
+];
 
 export const ROLE_LABELS: Record<Role, string> = {
   superadmin: "Super Admin",
@@ -18,15 +36,22 @@ export const ROLE_LABELS: Record<Role, string> = {
 };
 
 const matrix: Record<Role, Permission[]> = {
-  superadmin: ["accounts:manage", "suppliers:edit", "suppliers:approve", "inventory:edit", "security:manage", "monitoring:view", "monitoring:control"],
-  admin: ["accounts:manage", "suppliers:edit", "suppliers:approve", "inventory:edit", "monitoring:view", "monitoring:control"],
+  superadmin: ["accounts:manage", "audit:view", "suppliers:edit", "suppliers:approve", "inventory:edit", "security:manage", "monitoring:view", "monitoring:control"],
+  admin: ["accounts:manage", "audit:view", "suppliers:edit", "suppliers:approve", "inventory:edit", "monitoring:view", "monitoring:control"],
   operator: ["suppliers:edit", "inventory:edit", "monitoring:view", "monitoring:control"],
   // Staff can watch Machine and Compost but not control or simulate anything.
   staff: ["monitoring:view"], // otherwise read-only
 };
 
-export const can = (role: Role, permission: Permission) =>
-  matrix[role].includes(permission);
+export const permissionsForRole = (role: Role): Permission[] => matrix[role];
+
+export const can = (subject: PermissionSubject, permission: Permission) => {
+  if (typeof subject !== "string" && Array.isArray(subject.permissions)) {
+    return subject.permissions.includes(permission);
+  }
+  const role = typeof subject === "string" ? subject : subject.role;
+  return matrix[role].includes(permission);
+};
 
 // Administrator-level roles (Super Admin has everything Admin has).
 export const isAdminRole = (role?: Role) => role === "admin" || role === "superadmin";
@@ -42,5 +67,7 @@ const pageRules: { prefix: string; permission: Permission }[] = [
   { prefix: "/inventory/rejected", permission: "inventory:edit" },
 ];
 
-export const canAccessPath = (role: Role, pathname: string) =>
-  pageRules.every((rule) => !pathname.startsWith(rule.prefix) || can(role, rule.permission));
+export const canAccessPath = (subject: PermissionSubject, pathname: string) =>
+  pageRules.every(
+    (rule) => !pathname.startsWith(rule.prefix) || can(subject, rule.permission),
+  );

@@ -5,7 +5,7 @@ import {
   accountsApi,
   type SuperAdminDeactivationRequest,
 } from "@/features/accounts/accounts-api";
-import { isAdminRole } from "@/features/auth/permissions";
+import { can } from "@/features/auth/permissions";
 import { useAuth } from "@/features/auth/context/auth-context";
 import { buttonVariants } from "@/shared/ui/button";
 import {
@@ -40,7 +40,7 @@ export function AccountNotifications() {
   } = useAuditNotifications(200, {
     module: "accounts",
     storageKey: "accounts-notifications:last-seen",
-    enabled: isAdminRole(user?.role),
+    enabled: Boolean(user && can(user, "audit:view")),
   });
   const [requests, setRequests] = useState<SuperAdminDeactivationRequest[]>([]);
   const [requestError, setRequestError] = useState("");

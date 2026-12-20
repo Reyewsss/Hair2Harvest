@@ -1,11 +1,12 @@
 import { api } from "@/lib/api";
-import type { Role } from "./permissions";
+import type { Permission, Role } from "./permissions";
 
 export interface AuthUser {
   id: string;
   name: string;
   email: string;
   role: Role;
+  permissions?: Permission[];
   // Returned by /auth/me and /auth/profile (see toSafeJSON in the backend).
   firstName?: string;
   lastName?: string;

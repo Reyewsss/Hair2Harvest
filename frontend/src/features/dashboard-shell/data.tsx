@@ -16,6 +16,8 @@ import {
   FolderDot,
   Cpu, // Replacement for RobotArm
   Leaf, // Replacement for PlantPot
+  CalendarDays,
+  MapPin,
 } from "lucide-react";
 
 export type SvgIcon = ComponentType<SVGProps<SVGSVGElement>>;
@@ -411,6 +413,8 @@ export const workspaceNavigation: NavigationItem[] = [
   },
   { name: "Inventory", href: "/inventory", icon: FolderDot },
   { name: "Contributor", href: "/suppliers", icon: Store },
+  { name: "Schedule", href: "/suppliers/schedule", icon: CalendarDays },
+  { name: "Track", href: "/suppliers/tracking", icon: MapPin },
   { name: "Machine", href: "/machine", icon: Cpu },
   { name: "Compost", href: "/composting", icon: Leaf },
   { name: "Reports", href: "/reports", icon: FileChartLine },
