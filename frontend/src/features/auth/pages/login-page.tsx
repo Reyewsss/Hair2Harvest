@@ -165,10 +165,10 @@ const LoginPage = () => {
           <span className="text-[12px] font-medium text-[#41431B]">
             Hair2Harvest
           </span>
-          <span aria-hidden="true" className="text-gray-300">
+          <span aria-hidden="true" className="text-gray-300 mx-2">
             |
           </span>
-          <span className="text-[11px] text-gray-400">V1.0.1</span>
+          <span className="text-[11px] text-gray-400"> V1.0.1</span>
         </footer>
       </div>
     </div>
