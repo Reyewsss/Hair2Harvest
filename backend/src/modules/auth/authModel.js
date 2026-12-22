@@ -21,7 +21,7 @@ const failedLoginSchema = new mongoose.Schema(
 
 const userSchema = new mongoose.Schema(
   {
-    accountRef: { type: String, default: randomUUID, unique: true, sparse: true },
+    accountRef: { type: String, unique: true, sparse: true },
     firstName: { type: String, required: true, trim: true, maxlength: 50 },
     lastName: { type: String, required: true, trim: true, maxlength: 50 },
     // Derived: kept so existing readers (audit logs, populate, etc.) keep working.

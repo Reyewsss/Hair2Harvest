@@ -80,6 +80,7 @@ export function CompostingContent() {
   const [selectedLiveBatchId, setSelectedLiveBatchId] = useState<string | null>(null);
   const [liveBatchError, setLiveBatchError] = useState("");
   const knownActiveBatchId = useRef<string | null>(null);
+  const liveBatchRequestVersion = useRef(0);
   const [liveReadiness, setLiveReadiness] = useState<{
     batchId: string | null;
     status: CompostReadiness;
@@ -88,8 +89,10 @@ export function CompostingContent() {
     if (batchId === selectedLiveBatchId) setLiveReadiness({ batchId, status });
   }, [selectedLiveBatchId]);
   const refreshLiveBatches = useCallback(async () => {
+    const requestVersion = ++liveBatchRequestVersion.current;
     try {
       const response = await api<LiveBatchesResponse>("/live-compost-batches");
+      if (requestVersion !== liveBatchRequestVersion.current) return;
       setLiveBatches(response.data);
       const activeBatchChanged = response.activeBatchId !== knownActiveBatchId.current;
       knownActiveBatchId.current = response.activeBatchId;
@@ -100,18 +103,33 @@ export function CompostingContent() {
       });
       setLiveBatchError("");
     } catch (error) {
-      setLiveBatchError(errorMessage(error));
+      if (requestVersion === liveBatchRequestVersion.current) {
+        setLiveBatchError(errorMessage(error));
+      }
     }
   }, []);
   const createLiveBatch = useCallback(async (name: string) => {
+    liveBatchRequestVersion.current += 1;
     const response = await api<{ data: LiveCompostBatch }>("/live-compost-batches", {
       body: { name },
     });
-    await refreshLiveBatches();
-    setSelectedLiveBatchId(response.data.id);
-    setLiveReadiness({ batchId: response.data.id, status: "unknown" });
-  }, [refreshLiveBatches]);
+    liveBatchRequestVersion.current += 1;
+    const createdBatch = response.data;
+    knownActiveBatchId.current = createdBatch.id;
+    setLiveBatches((current) => [
+      createdBatch,
+      ...current.map((batch) =>
+        batch.endedAt === null
+          ? { ...batch, endedAt: createdBatch.startedAt }
+          : batch,
+      ),
+    ]);
+    setSelectedLiveBatchId(createdBatch.id);
+    setLiveReadiness({ batchId: createdBatch.id, status: "unknown" });
+    setLiveBatchError("");
+  }, []);
   const deleteLiveBatch = useCallback(async (id: string) => {
+    liveBatchRequestVersion.current += 1;
     await api(`/live-compost-batches/${encodeURIComponent(id)}`, { method: "DELETE" });
     await refreshLiveBatches();
     setLiveReadiness({ batchId: null, status: "unknown" });
@@ -975,7 +993,7 @@ function LiveBatchControls({
   onCreate: (name: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }) {
-  const [name, setName] = useState("CURING-TESTING-A");
+  const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState("");
 
@@ -1000,7 +1018,7 @@ function LiveBatchControls({
       <div className="min-w-0">
         <h2 className="text-sm font-semibold">Live monitoring batches</h2>
         <p className="mt-1 text-xs text-foreground/75">
-          Live batches are shared across users. Sensor readings are associated with the active batch when received.
+          Live batches are shared across users. The first batch is created as CURING-TESTING-A, and existing unassigned readings are added to batch history.
         </p>
         {batchError || actionError ? (
           <p role="alert" className="mt-2 text-sm text-destructive">

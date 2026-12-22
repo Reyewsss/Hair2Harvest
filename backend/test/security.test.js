@@ -99,6 +99,14 @@ test("account API responses expose opaque references instead of Mongo IDs", asyn
   assert.equal("id" in account, false);
   assert.equal("_id" in account, false);
   assert.equal(account.isCurrentUser, false);
+
+  const legacyUser = fakeUser({ accountRef: undefined });
+  let saveCount = 0;
+  legacyUser.save = async () => { saveCount += 1; };
+  const migratedAccount = await toAccountApiJSON(legacyUser, legacyUser._id);
+  assert.match(migratedAccount.accountRef, /^[0-9a-f-]{36}$/i);
+  assert.equal(saveCount, 1);
+  assert.equal(migratedAccount.isCurrentUser, true);
 });
 
 const fakeRes = () => ({

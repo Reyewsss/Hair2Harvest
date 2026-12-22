@@ -1,12 +1,14 @@
 import crypto from "node:crypto";
 import express from "express";
 import mongoose from "mongoose";
+import { can } from "../auth/utils/permissions.js";
 import { requirePermission } from "../auth/middleware/authorize.js";
 import { verifyToken } from "../auth/middleware/verifyToken.js";
 import { AmmoniaReading, CompostBatch, Device, SensorReading } from "./sensorModels.js";
 
 const router = express.Router();
 const REQUIRED_FIELDS = ["temperature", "moisture", "ec", "ph", "nitrogen", "phosphorus", "potassium"];
+const DEFAULT_LIVE_BATCH_NAME = "CURING-TESTING-A";
 const RANGES = {
   temperature: [-50, 100],
   moisture: [0, 100],
@@ -31,6 +33,80 @@ function apiKeyIsValid(provided, expected) {
   const actualBytes = Buffer.from(String(provided));
   const expectedBytes = Buffer.from(expected);
   return actualBytes.length === expectedBytes.length && crypto.timingSafeEqual(actualBytes, expectedBytes);
+}
+
+async function oldestReadingTimestamp(deviceId) {
+  const [sensorReading, ammoniaReading] = await Promise.all([
+    SensorReading.findOne({ deviceId }).sort({ timestamp: 1 }).select("timestamp").lean().exec(),
+    AmmoniaReading.findOne({ deviceId }).sort({ timestamp: 1 }).select("timestamp").lean().exec(),
+  ]);
+  const timestamps = [sensorReading?.timestamp, ammoniaReading?.timestamp]
+    .filter(Boolean)
+    .map((timestamp) => new Date(timestamp).getTime());
+  return timestamps.length ? new Date(Math.min(...timestamps)) : new Date();
+}
+
+async function attachUnassignedReadingsToBatches(deviceId, batches) {
+  const orderedBatches = [...batches].sort(
+    (left, right) => new Date(left.startedAt).getTime() - new Date(right.startedAt).getTime(),
+  );
+  if (!orderedBatches.length) return;
+
+  const batchIds = orderedBatches.map((batch) => batch._id);
+  const legacyFilter = { deviceId, compostBatchId: { $nin: batchIds } };
+  const [unassignedSensorReading, unassignedAmmoniaReading] = await Promise.all([
+    SensorReading.exists(legacyFilter),
+    AmmoniaReading.exists(legacyFilter),
+  ]);
+  if (!unassignedSensorReading && !unassignedAmmoniaReading) return;
+
+  const earliest = await oldestReadingTimestamp(deviceId);
+  const firstBatch = orderedBatches[0];
+  if (earliest < new Date(firstBatch.startedAt)) {
+    await CompostBatch.updateOne(
+      { _id: firstBatch._id, startedAt: { $gt: earliest } },
+      { $set: { startedAt: earliest } },
+    ).exec();
+    firstBatch.startedAt = earliest;
+  }
+
+  for (const [index, batch] of orderedBatches.entries()) {
+    const timestamp = { $gte: batch.startedAt };
+    const nextBatch = orderedBatches[index + 1];
+    const upperBound = batch.endedAt ?? nextBatch?.startedAt;
+    if (upperBound) timestamp.$lt = upperBound;
+    const filter = { ...legacyFilter, timestamp };
+    await Promise.all([
+      SensorReading.updateMany(filter, { $set: { compostBatchId: batch._id } }).exec(),
+      AmmoniaReading.updateMany(filter, { $set: { compostBatchId: batch._id } }).exec(),
+    ]);
+  }
+}
+
+export async function getLiveCompostBatches(user, deviceId = process.env.DEVICE_ID || "ESP32-001") {
+  let batches = await CompostBatch.find()
+    .sort({ startedAt: -1 })
+    .lean()
+    .exec();
+  if (!batches.length && can(user, "monitoring:compost-control")) {
+    try {
+      const startedAt = await oldestReadingTimestamp(deviceId);
+      await CompostBatch.create({
+        name: DEFAULT_LIVE_BATCH_NAME,
+        startedAt,
+        active: true,
+        createdBy: user._id,
+      });
+    } catch (error) {
+      if (error?.code !== 11000) throw error;
+    }
+    batches = await CompostBatch.find()
+      .sort({ startedAt: -1 })
+      .lean()
+      .exec();
+  }
+  await attachUnassignedReadingsToBatches(deviceId, batches);
+  return batches;
 }
 
 function validateReading(body) {
@@ -121,11 +197,8 @@ router.get(
   "/live-compost-batches",
   verifyToken,
   requirePermission("monitoring:compost-view"),
-  handle(async (_req, res) => {
-    const batches = await CompostBatch.find()
-      .sort({ startedAt: -1 })
-      .lean()
-      .exec();
+  handle(async (req, res) => {
+    const batches = await getLiveCompostBatches(req.user);
     const activeBatch = batches.find((batch) => batch.active);
     return res.json({
       success: true,
@@ -249,6 +322,7 @@ router.get("/sensor-data/history", verifyToken, handle(async (req, res) => {
     if (!batch) throw Object.assign(new Error("Live batch not found."), { status: 404 });
     lowerBounds.push(batch.startedAt);
     upperBounds.push(batch.endedAt ?? new Date());
+    filter.compostBatchId = batch._id;
   }
   if (lowerBounds.length || upperBounds.length) {
     filter.timestamp = {};
