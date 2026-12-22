@@ -18,9 +18,14 @@ export interface Report {
   empty: string;
 }
 
-export interface ReportInput {
+export interface OverviewInput {
   pickups: any[]; // from /suppliers/pickups (active + past + archived)
   logs: any[]; // from /inventory
+  suppliers: any[]; // from /suppliers
+  sensors: any[]; // from /reports/sensors
+  stock: number; // raw hair on hand, in sacks (from /inventory/stock)
+}
+export interface ReportInput extends OverviewInput {
   sim: SimState;
 }
 export interface ReportFilters {
@@ -34,6 +39,12 @@ export interface ReportFilters {
 const SIM_NOTE = "Machine and compost data come from the test simulator saved in this browser, not from real hardware.";
 
 const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+/** Calendar day (YYYY-MM-DD) of a date string / Date value; "" when missing or invalid. */
+const dayValue = (value: unknown) => {
+  if (!value) return "";
+  const date = new Date(String(value));
+  return Number.isNaN(date.getTime()) ? String(value).slice(0, 10) : date.toISOString().slice(0, 10);
+};
 const inRange = (day: string, f: ReportFilters) => (!f.from || day >= f.from) && (!f.to || day <= f.to);
 const matches = (f: ReportFilters, ...parts: (string | number | undefined | null)[]) =>
   !f.search.trim() || parts.join(" ").toLowerCase().includes(f.search.trim().toLowerCase());
@@ -86,6 +97,139 @@ function collection(input: ReportInput, f: ReportFilters): Report {
       { label: "Delivered", value: String(delivered.length) },
     ],
     empty: "No pickups match these filters.",
+  };
+}
+
+/** A shop's lifecycle state, matching how the Contributor pages group shops. */
+const supplierStatus = (s: any): "enrolled" | "candidate" | "rejected" | "archived" => {
+  if (s.archivedAt) return "archived";
+  if (s.status === "enrolled") return "enrolled";
+  if (s.review === "rejected") return "rejected";
+  return "candidate";
+};
+
+function suppliers(input: OverviewInput, f: ReportFilters): Report {
+  const rows = input.suppliers
+    .filter((s) => {
+      const day = dayValue(s.registeredAt);
+      return !day || inRange(day, f);
+    })
+    .filter((s) => matches(f, s.id, s.shopName, s.ownerName, s.barangay, s.frequency, supplierStatus(s)))
+    .sort((a, b) => String(b.registeredAt ?? "").localeCompare(String(a.registeredAt ?? "")));
+  const statuses = rows.map(supplierStatus);
+  const count = (status: string) => statuses.filter((value) => value === status).length;
+  return {
+    columns: [
+      { key: "code", label: "Code" },
+      { key: "shop", label: "Shop" },
+      { key: "owner", label: "Owner" },
+      { key: "barangay", label: "Barangay" },
+      { key: "frequency", label: "Pickup frequency" },
+      { key: "status", label: "Status" },
+      { key: "registered", label: "Registered" },
+    ],
+    rows: rows.map((s) => ({
+      code: s.id ?? "",
+      shop: s.shopName ?? "",
+      owner: s.ownerName ?? "",
+      barangay: s.barangay ?? "",
+      frequency: s.frequency ?? "",
+      status: supplierStatus(s),
+      registered: dayValue(s.registeredAt),
+    })),
+    summary: [
+      { label: "Shops in range", value: String(rows.length) },
+      { label: "Enrolled", value: String(count("enrolled")) },
+      { label: "Candidates", value: String(count("candidate")) },
+      { label: "Rejected", value: String(count("rejected")) },
+      { label: "Archived", value: String(count("archived")) },
+    ],
+    empty: "No shops match these filters.",
+  };
+}
+
+function inventory(input: OverviewInput, f: ReportFilters): Report {
+  const rows = input.logs
+    .filter((l) => inRange(String(l.date ?? "").slice(0, 10), f))
+    .filter((l) => matches(f, l.date, l.type, l.shopId, l.pickupId, l.batchId, l.reason, l.note))
+    .sort(
+      (a, b) =>
+        String(b.date ?? "").localeCompare(String(a.date ?? "")) ||
+        String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")),
+    );
+  const sacksOf = (type: string) =>
+    rows.filter((l) => l.type === type).reduce((total, l) => total + (l.sacks ?? 0), 0);
+  return {
+    columns: [
+      { key: "date", label: "Date" },
+      { key: "type", label: "Type" },
+      { key: "sacks", label: "Sacks", align: "right" },
+      { key: "shop", label: "Shop" },
+      { key: "pickup", label: "Pickup" },
+      { key: "batch", label: "Batch" },
+      { key: "note", label: "Note" },
+    ],
+    rows: rows.map((l) => ({
+      date: String(l.date ?? "").slice(0, 10),
+      type: l.type === "in" ? "received" : l.type,
+      sacks: l.sacks ?? 0,
+      shop: l.shopId ?? "",
+      pickup: l.pickupId ?? "",
+      batch: l.batchId ?? "",
+      note: [l.reason, l.note].filter(Boolean).join(" · "),
+    })),
+    summary: [
+      { label: "Sacks received", value: String(sacksOf("in")) },
+      { label: "Sacks processed", value: String(sacksOf("processed")) },
+      { label: "Sacks rejected", value: String(sacksOf("rejected")) },
+      { label: "Stock on hand (now)", value: String(input.stock) },
+    ],
+    empty: "No inventory entries in this range.",
+  };
+}
+
+function sensors(input: OverviewInput, f: ReportFilters): Report {
+  const rows = input.sensors
+    .filter((r) => inRange(dayValue(r.timestamp), f))
+    .filter((r) => matches(f, r.deviceId, r.temperature, r.moisture, r.ph))
+    .sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
+  const values = (key: string) =>
+    rows.map((r) => r[key]).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  const mean = (key: string, digits = 1, unit = "") =>
+    rows.length ? `${fmt(avg(values(key)), digits)}${unit}` : "—";
+  return {
+    columns: [
+      { key: "when", label: "Timestamp" },
+      { key: "device", label: "Device" },
+      { key: "temp", label: "Temp (°C)", align: "right" },
+      { key: "moisture", label: "Moisture (%)", align: "right" },
+      { key: "ec", label: "EC (µS/cm)", align: "right" },
+      { key: "ph", label: "pH", align: "right" },
+      { key: "n", label: "N", align: "right" },
+      { key: "p", label: "P", align: "right" },
+      { key: "k", label: "K", align: "right" },
+      { key: "ammonia", label: "Ammonia (ppm)", align: "right" },
+    ],
+    rows: rows.map((r) => ({
+      when: stamp(new Date(r.timestamp).getTime()),
+      device: r.deviceId ?? "",
+      temp: fmt(r.temperature, 1),
+      moisture: fmt(r.moisture, 1),
+      ec: fmt(r.ec, 0),
+      ph: fmt(r.ph, 2),
+      n: fmt(r.nitrogen, 1),
+      p: fmt(r.phosphorus, 1),
+      k: fmt(r.potassium, 1),
+      ammonia: r.ammonia == null ? "" : fmt(r.ammonia, 1),
+    })),
+    summary: [
+      { label: "Readings", value: String(rows.length) },
+      { label: "Avg temperature", value: mean("temperature", 1, " °C") },
+      { label: "Avg moisture", value: mean("moisture", 1, "%") },
+      { label: "Avg pH", value: mean("ph", 2) },
+      { label: "Avg ammonia", value: mean("ammonia", 1, " ppm") },
+    ],
+    empty: "No sensor readings in this range.",
   };
 }
 
@@ -303,10 +447,104 @@ function traceability(input: ReportInput, f: ReportFilters): Report {
   };
 }
 
+export interface OverviewStats {
+  pickups: number;
+  collected: number;
+  delivered: number;
+  sacksCollected: number;
+  shops: number;
+  enrolledShops: number;
+  newShops: number;
+  stock: number;
+  sacksReceived: number;
+  sacksProcessed: number;
+  sacksRejected: number;
+  sensorReadings: number;
+  avgTemperature: number | null;
+  avgMoisture: number | null;
+  latestReading: string | null;
+}
+
+/** Overall totals across collection, suppliers, inventory, and sensors for the Reports overview. */
+export function buildOverview(input: OverviewInput, f: ReportFilters): { stats: OverviewStats; report: Report } {
+  const pickups = input.pickups.filter((p) => inRange(String(p.scheduledDate ?? "").slice(0, 10), f));
+  const done = pickups.filter((p) => p.status === "collected" || p.status === "delivered");
+  const delivered = pickups.filter((p) => p.status === "delivered");
+  const shops = input.suppliers;
+  const enrolledShops = shops.filter((s) => supplierStatus(s) === "enrolled").length;
+  const newShops = shops.filter((s) => inRange(dayValue(s.registeredAt), f)).length;
+  const logs = input.logs.filter((l) => inRange(String(l.date ?? "").slice(0, 10), f));
+  const sacksOf = (type: string) =>
+    logs.filter((l) => l.type === type).reduce((total, l) => total + (l.sacks ?? 0), 0);
+  const readings = input.sensors.filter((r) => inRange(dayValue(r.timestamp), f));
+  const mean = (key: string) =>
+    avg(readings.map((r) => r[key]).filter((value): value is number => typeof value === "number" && Number.isFinite(value)));
+  const latestReading = readings.reduce(
+    (latest, r) => (String(r.timestamp) > latest ? String(r.timestamp) : latest),
+    "",
+  );
+
+  const stats: OverviewStats = {
+    pickups: pickups.length,
+    collected: done.length,
+    delivered: delivered.length,
+    sacksCollected: done.reduce((total, p) => total + (p.sacks ?? 0), 0),
+    shops: shops.length,
+    enrolledShops,
+    newShops,
+    stock: input.stock,
+    sacksReceived: sacksOf("in"),
+    sacksProcessed: sacksOf("processed"),
+    sacksRejected: sacksOf("rejected"),
+    sensorReadings: readings.length,
+    avgTemperature: readings.length ? mean("temperature") : null,
+    avgMoisture: readings.length ? mean("moisture") : null,
+    latestReading: latestReading || null,
+  };
+
+  const report: Report = {
+    columns: [
+      { key: "metric", label: "Metric" },
+      { key: "value", label: "Value", align: "right" },
+    ],
+    rows: [
+      { metric: "Pickups in range", value: stats.pickups },
+      { metric: "Collected or delivered", value: stats.collected },
+      { metric: "Delivered", value: stats.delivered },
+      { metric: "Sacks collected", value: stats.sacksCollected },
+      { metric: "Shops (total)", value: stats.shops },
+      { metric: "Enrolled shops", value: stats.enrolledShops },
+      { metric: "New shops in range", value: stats.newShops },
+      { metric: "Stock on hand (sacks)", value: stats.stock },
+      { metric: "Sacks received in range", value: stats.sacksReceived },
+      { metric: "Sacks processed in range", value: stats.sacksProcessed },
+      { metric: "Sacks rejected in range", value: stats.sacksRejected },
+      { metric: "Sensor readings in range", value: stats.sensorReadings },
+      { metric: "Avg temperature (°C)", value: stats.avgTemperature == null ? "—" : fmt(stats.avgTemperature, 1) },
+      { metric: "Avg moisture (%)", value: stats.avgMoisture == null ? "—" : fmt(stats.avgMoisture, 1) },
+    ],
+    summary: [
+      { label: "Pickups", value: String(stats.pickups) },
+      { label: "Sacks collected", value: String(stats.sacksCollected) },
+      { label: "Enrolled shops", value: `${stats.enrolledShops} / ${stats.shops}` },
+      { label: "Stock on hand", value: `${stats.stock} sacks` },
+    ],
+    empty: "No data in this range.",
+  };
+
+  return { stats, report };
+}
+
 export function buildReport(category: ReportCategory, input: ReportInput, f: ReportFilters): Report {
   switch (category) {
     case "collection":
       return collection(input, f);
+    case "suppliers":
+      return suppliers(input, f);
+    case "inventory":
+      return inventory(input, f);
+    case "sensors":
+      return sensors(input, f);
     case "equipment":
       return equipment(input, f);
     case "batch":

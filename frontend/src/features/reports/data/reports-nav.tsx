@@ -23,11 +23,11 @@ export const isReportCategory = (
 export const isReportsSection = (pathname: string) =>
   pathname === REPORTS_HREF || pathname.startsWith(`${REPORTS_HREF}/`);
 
-/** The category the path points at. A bare /reports shows the default category. */
+/** The category the path points at. A bare /reports is the overview page. */
 export function getActiveReportCategory(
   pathname: string,
 ): ReportCategory | null {
   if (!isReportsSection(pathname)) return null;
   const segment = pathname.split("/")[2];
-  return isReportCategory(segment) ? segment : DEFAULT_REPORT_CATEGORY;
+  return isReportCategory(segment) ? segment : null;
 }
