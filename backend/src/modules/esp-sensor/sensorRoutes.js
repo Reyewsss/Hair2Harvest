@@ -143,13 +143,37 @@ router.get("/sensor-data/history", verifyToken, handle(async (req, res) => {
   if (startDate && endDate && startDate > endDate) {
     throw Object.assign(new Error("startDate must be on or before endDate."), { status: 400 });
   }
-  if (startDate || endDate) {
+  const parseTimestamp = (value, name) => {
+    if (value === undefined || value === "") return null;
+    if (typeof value !== "string" || Number.isNaN(Date.parse(value))) {
+      throw Object.assign(new Error(`${name} must be a valid ISO timestamp.`), { status: 400 });
+    }
+    return new Date(value);
+  };
+  const startAt = parseTimestamp(req.query.startAt, "startAt");
+  const endAt = parseTimestamp(req.query.endAt, "endAt");
+  const lowerBounds = [startDate, startAt].filter(Boolean);
+  const upperBounds = [];
+  if (endDate) {
+    const endExclusive = new Date(endDate);
+    endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
+    upperBounds.push(endExclusive);
+  }
+  if (endAt) upperBounds.push(endAt);
+  if (lowerBounds.length || upperBounds.length) {
     filter.timestamp = {};
-    if (startDate) filter.timestamp.$gte = startDate;
-    if (endDate) {
-      const endExclusive = new Date(endDate);
-      endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
-      filter.timestamp.$lt = endExclusive;
+    if (lowerBounds.length) {
+      filter.timestamp.$gte = new Date(Math.max(...lowerBounds.map((date) => date.getTime())));
+    }
+    if (upperBounds.length) {
+      filter.timestamp.$lt = new Date(Math.min(...upperBounds.map((date) => date.getTime())));
+    }
+    if (
+      filter.timestamp.$gte &&
+      filter.timestamp.$lt &&
+      filter.timestamp.$gte >= filter.timestamp.$lt
+    ) {
+      throw Object.assign(new Error("The requested timestamp range is empty or invalid."), { status: 400 });
     }
   }
 

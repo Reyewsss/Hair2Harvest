@@ -2,17 +2,29 @@ import { useCallback, useEffect, useState, type Dispatch, type FormEvent, type R
 import {
   Activity,
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   Blend,
   CheckCircle2,
+  Download,
   Droplets,
   Eye,
   History,
+  Info,
   Plus,
+  Pause,
+  Play,
+  RefreshCw,
+  Search,
   Scale,
+  Signal,
   SkipForward,
   Thermometer,
+  Trash2,
   Wifi,
   WifiOff,
+  Battery,
+  X,
 } from "lucide-react";
 import { Button } from "@/shared/ui/button.tsx";
 import { ActionButton } from "@/shared/ui/action-button";
@@ -44,6 +56,12 @@ import {
   type SimBatch,
 } from "@/features/simulation/sim-store";
 import { STAGES, mockRecipeVersions } from "../data/composting-data";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/shared/ui/tooltip";
 
 const fieldClass = "h-10 w-full rounded-lg border-none bg-secondary px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/30";
 
@@ -54,6 +72,19 @@ export function CompostingContent() {
   const [creating, setCreating] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"simulation" | "live">("simulation");
+  const [switchingMode, setSwitchingMode] = useState(false);
+  const [livePaused, setLivePaused] = useState(false);
+  const [liveBatches, setLiveBatches] = useState<LiveCompostBatch[]>(loadLiveCompostBatches);
+  const [selectedLiveBatchId, setSelectedLiveBatchId] = useState<string | null>(
+    () => liveBatches[liveBatches.length - 1]?.id ?? null,
+  );
+  const [liveReadiness, setLiveReadiness] = useState<{
+    batchId: string | null;
+    status: CompostReadiness;
+  }>({ batchId: null, status: "unknown" });
+  const handleLiveReadiness = useCallback((batchId: string | null, status: CompostReadiness) => {
+    if (batchId === selectedLiveBatchId) setLiveReadiness({ batchId, status });
+  }, [selectedLiveBatchId]);
 
   // Raw hair on hand comes from the real inventory (sacks); starting a batch deducts from it.
   const [onHand, setOnHand] = useState<number | null>(null);
@@ -61,6 +92,13 @@ export function CompostingContent() {
     inventoryApi.stock().then(setOnHand).catch(() => setOnHand(null));
   }, []);
   useEffect(refreshStock, [refreshStock]);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LIVE_BATCH_STORAGE_KEY, JSON.stringify(liveBatches));
+    } catch (error) {
+      console.error("Could not save live compost batches:", error);
+    }
+  }, [liveBatches]);
 
   const historyPaged = usePaged(s.batches); // 10 rows per page
 
@@ -69,24 +107,70 @@ export function CompostingContent() {
   return (
     <div className="flex w-full flex-col gap-4 p-4">
       {/* HEADER */}
-      <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div className="space-y-2">
           <h1 className="text-2xl font-semibold">Composting Operations</h1>
-          <p className="text-base text-muted-foreground sm:text-lg">Track batch life-cycles and environmental data</p>
+          <p className="text-base text-foreground/75 sm:text-lg">Track batch life-cycles and environmental data</p>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-4 md:justify-end">
-          <div className="md:text-right">
-            <p className="text-sm font-medium text-muted-foreground">Raw hair on hand</p>
-            <p className="text-xl font-semibold">
-              {onHand === null ? "—" : <AnimatedNumber value={`${onHand} sack${onHand === 1 ? "" : "s"}`} duration={500} />}
-            </p>
+        <div className="flex flex-wrap items-center gap-3 md:justify-end">
+            {activeTab === "simulation" && active ? (
+              <>
+                <label className="grid gap-1 text-xs font-medium text-foreground">
+                  Active batch
+                  <select
+                    aria-label="Select compost batch"
+                    value={active.id}
+                    onChange={(event) => setActiveId(event.target.value)}
+                    className="h-9 min-w-44 rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {s.batches.map((batch) => (
+                      <option key={batch.id} value={batch.id}>
+                        {batch.id}{batch.stage === "completed" ? " · Complete" : " · Active"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="grid gap-1 text-xs font-medium text-foreground">
+                  Compost stage
+                  <StageBadge stage={active.stage} />
+                </div>
+              </>
+            ) : activeTab === "live" ? (
+              <>
+                <div className="grid gap-1 text-xs font-medium text-foreground">
+                  Active batch
+                  <span className="flex h-9 min-w-44 items-center rounded-lg border border-border bg-card px-3 text-sm">
+                    {liveBatches.find((batch) => batch.id === selectedLiveBatchId)?.name ?? "No live batch"}
+                  </span>
+                </div>
+                <div className="grid gap-1 text-xs font-medium text-foreground">
+                  Compost status
+                  <span className={cn(
+                    "inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-sm",
+                    liveReadiness.batchId !== selectedLiveBatchId || liveReadiness.status === "unknown"
+                      ? "border-border bg-card text-muted-foreground"
+                      : liveReadiness.status === "ready"
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                        : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+                  )}>
+                    <span className={cn(
+                      "size-2 rounded-full",
+                      liveReadiness.batchId !== selectedLiveBatchId || liveReadiness.status === "unknown"
+                        ? "bg-muted-foreground"
+                        : liveReadiness.status === "ready"
+                          ? "bg-emerald-500"
+                          : "bg-amber-500",
+                    )} />
+                    {liveReadiness.batchId !== selectedLiveBatchId || liveReadiness.status === "unknown"
+                      ? "No usable sensor readings"
+                      : liveReadiness.status === "ready"
+                        ? "Ready for planting"
+                        : "Not ready for planting"}
+                  </span>
+                </div>
+              </>
+            ) : null}
           </div>
-          {canControl && activeTab === "simulation" ? (
-            <Button onClick={() => setCreating((v) => !v)} className="h-10 gap-2">
-              <Plus className="size-4" /> New test batch
-            </Button>
-          ) : null}
-        </div>
       </div>
 
       <div className="flex w-fit rounded-lg bg-secondary p-0.5" role="tablist" aria-label="Composting data mode">
@@ -99,21 +183,62 @@ export function CompostingContent() {
             type="button"
             role="tab"
             aria-selected={activeTab === tab}
-            onClick={() => setActiveTab(tab)}
+            disabled={switchingMode}
             className={cn(
-              "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+              "rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait",
               activeTab === tab ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
             )}
+            onClick={() => {
+              if (tab === activeTab) return;
+              setSwitchingMode(true);
+              window.setTimeout(() => {
+                setActiveTab(tab);
+                setSwitchingMode(false);
+              }, 250);
+            }}
           >
+            <span className={cn(
+              "mr-1.5 inline-block size-2 rounded-full align-middle",
+              tab === "live" && activeTab === tab ? "animate-pulse bg-emerald-500" : "bg-muted-foreground/50",
+            )} />
             {label}
           </button>
         ))}
       </div>
 
-      {activeTab === "live" ? (
-        <LiveCompostMonitoring />
+      {switchingMode ? (
+        <div className="grid gap-3" aria-label="Loading composting view" aria-busy="true">
+          <div className="h-24 animate-pulse rounded-xl bg-muted" />
+          <div className="h-64 animate-pulse rounded-xl bg-muted" />
+        </div>
+      ) : activeTab === "live" ? (
+        <LiveCompostMonitoring
+          paused={livePaused}
+          setPaused={setLivePaused}
+          batches={liveBatches}
+          setBatches={setLiveBatches}
+          selectedBatchId={selectedLiveBatchId}
+          setSelectedBatchId={(id) => {
+            setSelectedLiveBatchId(id);
+            setLiveReadiness({ batchId: id, status: "unknown" });
+          }}
+          onReadinessChange={handleLiveReadiness}
+          onDeleteBatch={(id) => {
+            setLiveBatches((current) => current.filter((batch) => batch.id !== id));
+            if (selectedLiveBatchId !== id) return;
+            const remainingBatches = liveBatches.filter((batch) => batch.id !== id);
+            const nextSelected = remainingBatches[remainingBatches.length - 1]?.id ?? null;
+            setSelectedLiveBatchId(nextSelected);
+            setLiveReadiness({ batchId: nextSelected, status: "unknown" });
+          }}
+        />
       ) : (
         <>
+          {canControl ? (
+            <Button onClick={() => setCreating((value) => !value)} className="h-10 w-fit gap-2">
+              <Plus className="size-4" /> New test batch
+            </Button>
+          ) : null}
           <SimControls permission="monitoring:compost-control" />
 
           {creating && canControl ? (
@@ -215,15 +340,73 @@ export function CompostingContent() {
 type LiveSensorReading = {
   deviceId: string;
   timestamp: string;
-  temperature: number;
-  moisture: number;
-  ec: number;
-  ph: number;
-  nitrogen: number;
-  phosphorus: number;
-  potassium: number;
+  temperature: number | null;
+  moisture: number | null;
+  ec: number | null;
+  ph: number | null;
+  nitrogen: number | null;
+  phosphorus: number | null;
+  potassium: number | null;
   ammonia: number | null;
 };
+
+type CompostReadiness = "ready" | "not-ready" | "unknown";
+
+function compostReadiness(reading: LiveSensorReading | undefined): CompostReadiness {
+  if (!reading) return "unknown";
+  const metrics = [
+    "temperature",
+    "moisture",
+    "ec",
+    "ph",
+    "nitrogen",
+    "phosphorus",
+    "potassium",
+    "ammonia",
+  ] as const;
+  const availableMetrics = metrics.flatMap((metric) => {
+    const value = reading[metric];
+    return typeof value === "number" && Number.isFinite(value)
+      ? [{ metric, value }]
+      : [];
+  });
+  if (availableMetrics.length === 0) return "unknown";
+  return availableMetrics.every(({ metric, value }) =>
+    metricTone(metric, value) === "optimal"
+  ) ? "ready" : "not-ready";
+}
+
+type LiveCompostBatch = {
+  id: string;
+  name: string;
+  startedAt: string;
+};
+
+const LIVE_BATCH_STORAGE_KEY = "h2h-live-compost-batches-v1";
+
+function loadLiveCompostBatches(): LiveCompostBatch[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const stored = window.localStorage.getItem(LIVE_BATCH_STORAGE_KEY);
+    if (!stored) return [];
+    const parsed: unknown = JSON.parse(stored);
+    if (!Array.isArray(parsed)) {
+      throw new Error("Stored live batches must be an array.");
+    }
+    const batches = parsed.filter(
+      (batch): batch is LiveCompostBatch =>
+        typeof batch?.id === "string" &&
+        typeof batch?.name === "string" &&
+        typeof batch?.startedAt === "string" &&
+        Number.isFinite(new Date(batch.startedAt).getTime()),
+    ).sort((left, right) => left.startedAt.localeCompare(right.startedAt));
+    if (batches.length > 0) batches[0] = { ...batches[0], name: "CURING-TESTING-A" };
+    return batches;
+  } catch (error) {
+    console.error("Could not load saved live compost batches:", error);
+    return [];
+  }
+}
 
 type SensorHistoryResponse = {
   success: boolean;
@@ -239,35 +422,205 @@ type SensorHistoryResponse = {
 type DeviceStatusResponse = {
   success: boolean;
   data: {
+    deviceId: string;
     status: "online" | "offline";
     lastSeen: string | null;
+    ageMs?: number | null;
   };
 };
 
-function LiveCompostMonitoring() {
+type SensorSortKey = keyof LiveSensorReading;
+type SortDirection = "asc" | "desc";
+type TimeRange = "24h" | "7d" | "custom";
+
+const localDateInput = (date: Date) => {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 10);
+};
+
+const relativeTime = (timestamp: string | null, now: number) => {
+  if (!timestamp) return "No sync recorded";
+  const elapsed = Math.max(0, now - new Date(timestamp).getTime());
+  const minutes = Math.floor(elapsed / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"} ago`;
+};
+
+function metricTone(metric: SensorSortKey, value: number): "optimal" | "warning" | "critical" {
+  if (metric === "temperature") {
+    return value > 45 ? "critical" : value > 30 || value < 25 ? "warning" : "optimal";
+  }
+  if (metric === "moisture") {
+    return value < 40 || value > 65 ? "critical" : value > 60 ? "warning" : "optimal";
+  }
+  if (metric === "ph") {
+    return value < 6 || value > 9 ? "critical" : value <= 6.5 ? "optimal" : "warning";
+  }
+  if (metric === "ec") {
+    return value > 3500 ? "critical" : value >= 3000 ? "warning" : "optimal";
+  }
+  if (metric === "nitrogen") {
+    return value < 0.5 ? "critical" : value < 1.5 ? "warning" : "optimal";
+  }
+  if (metric === "phosphorus") {
+    return value < 0.2 ? "critical" : value < 0.6 ? "warning" : "optimal";
+  }
+  if (metric === "potassium") {
+    return value < 0.6 ? "critical" : value < 2 ? "warning" : "optimal";
+  }
+  if (metric === "ammonia") {
+    return value > 200 ? "critical" : value >= 75 ? "warning" : "optimal";
+  }
+  return "optimal";
+}
+
+const metricToneClass = {
+  optimal: "text-emerald-500",
+  warning: "text-amber-500",
+  critical: "text-red-500",
+} as const;
+
+const metricHeaderDescriptions: Partial<Record<SensorSortKey, string>> = {
+  temperature: "Planting-ready: 25–30°C. 30–45°C is still curing; above 45°C is not ready.",
+  moisture: "Planting-ready: 40–60%. Below 40% is too dry; above 65% risks saturation.",
+  ec: "Electrical conductivity. Below 3000 µS/cm is suitable for planting; above 3500 risks salinity stress.",
+  ph: "Optimal: pH 6.0–6.5. Above 6.5 to 9.0 is a warning; below 6.0 or above 9.0 is critical.",
+  nitrogen: "Total nitrogen. Optimal at 1.5% or higher; below 0.5% is critical.",
+  phosphorus: "Total phosphorus. Optimal at 0.6% or higher; below 0.2% is critical.",
+  potassium: "Total potassium. Optimal at 2.0% or higher; below 0.6% is critical.",
+  ammonia: "Mature compost target: below 75 mg/kg. Above 200 mg/kg can indicate ammonia toxicity risk.",
+};
+
+function LiveCompostMonitoring({
+  paused,
+  setPaused,
+  batches,
+  setBatches,
+  selectedBatchId,
+  setSelectedBatchId,
+  onReadinessChange,
+  onDeleteBatch,
+}: {
+  paused: boolean;
+  setPaused: (paused: boolean) => void;
+  batches: LiveCompostBatch[];
+  setBatches: Dispatch<SetStateAction<LiveCompostBatch[]>>;
+  selectedBatchId: string | null;
+  setSelectedBatchId: (id: string | null) => void;
+  onReadinessChange: (batchId: string | null, status: CompostReadiness) => void;
+  onDeleteBatch: (id: string) => void;
+}) {
   const [latestReadings, setLatestReadings] = useState<LiveSensorReading[]>([]);
   const [historyReadings, setHistoryReadings] = useState<LiveSensorReading[]>([]);
   const [historyTotal, setHistoryTotal] = useState(0);
   const [historyPage, setHistoryPage] = useState(1);
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
   const [deviceStatus, setDeviceStatus] = useState<DeviceStatusResponse["data"] | null>(null);
   const [loadingLatest, setLoadingLatest] = useState(true);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [latestError, setLatestError] = useState("");
   const [historyError, setHistoryError] = useState("");
+  const [countdown, setCountdown] = useState(5);
+  const [timeRange, setTimeRange] = useState<TimeRange>("24h");
+  const [customStart, setCustomStart] = useState("");
+  const [customEnd, setCustomEnd] = useState("");
+  const [deviceFilter, setDeviceFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+
+  const rangeDates = useCallback((range = timeRange, from = customStart, to = customEnd) => {
+    if (range === "custom") return { startDate: from, endDate: to };
+    const end = new Date();
+    const start = new Date();
+    if (range === "24h") start.setDate(start.getDate() - 1);
+    else start.setDate(start.getDate() - 7);
+    return { startDate: localDateInput(start), endDate: localDateInput(end) };
+  }, [customEnd, customStart, timeRange]);
+  const { startDate: rangeStart, endDate: rangeEnd } = rangeDates();
+  const orderedBatches = [...batches].sort(
+    (left, right) => left.startedAt.localeCompare(right.startedAt),
+  );
+  const selectedBatchIndex = orderedBatches.findIndex(
+    (batch) => batch.id === selectedBatchId,
+  );
+  const selectedBatch = selectedBatchIndex >= 0
+    ? orderedBatches[selectedBatchIndex]
+    : null;
+  const isLatestBatch = selectedBatch !== null && selectedBatchIndex === orderedBatches.length - 1;
+  const nextBatch = selectedBatchIndex >= 0
+    ? orderedBatches[selectedBatchIndex + 1] ?? null
+    : null;
+  const batchStart = selectedBatch && !isLatestBatch
+    ? new Date(selectedBatch.startedAt).getTime()
+    : -Infinity;
+  const batchEnd = nextBatch ? new Date(nextBatch.startedAt).getTime() : Infinity;
+  const isInSelectedBatch = useCallback((timestamp: string) => {
+    const time = new Date(timestamp).getTime();
+    return isLatestBatch || (time >= batchStart && time < batchEnd);
+  }, [batchEnd, batchStart, isLatestBatch]);
+
+  const isInTimeRange = useCallback((timestamp: string) => {
+    const time = new Date(timestamp).getTime();
+    const current = now;
+    if (timeRange === "24h") return time >= current - 24 * 60 * 60 * 1000 && time <= current;
+    if (timeRange === "7d") return time >= current - 7 * 24 * 60 * 60 * 1000 && time <= current;
+    const from = customStart ? new Date(`${customStart}T00:00:00`).getTime() : -Infinity;
+    const to = customEnd ? new Date(`${customEnd}T23:59:59.999`).getTime() : Infinity;
+    return time >= from && time <= to;
+  }, [customEnd, customStart, now, timeRange]);
 
   const refreshLatest = useCallback(async () => {
+    if (batches.length === 0 || !selectedBatch) {
+      setLatestReadings([]);
+      setLoadingLatest(false);
+      return;
+    }
     try {
-      const response = await api<SensorHistoryResponse>("/sensor-data/history?page=1");
-      setLatestReadings(response.data);
+      const { startDate, endDate } = rangeDates();
+      const batchStartDate = selectedBatch && !isLatestBatch
+        ? localDateInput(new Date(batchStart))
+        : "";
+      const batchEndDate = nextBatch
+        ? localDateInput(new Date(batchEnd - 1))
+        : "";
+      const effectiveStart = startDate && batchStartDate
+        ? startDate > batchStartDate ? startDate : batchStartDate
+        : startDate || batchStartDate;
+      const effectiveEnd = endDate && batchEndDate
+        ? endDate < batchEndDate ? endDate : batchEndDate
+        : endDate || batchEndDate;
+      const params = new URLSearchParams({ page: "1" });
+      if (effectiveStart) params.set("startDate", effectiveStart);
+      if (effectiveEnd) params.set("endDate", effectiveEnd);
+      if (selectedBatch && !isLatestBatch) params.set("startAt", new Date(batchStart).toISOString());
+      if (nextBatch) params.set("endAt", new Date(batchEnd).toISOString());
+      const response = await api<SensorHistoryResponse>(`/sensor-data/history?${params.toString()}`);
+      const readings = [...response.data];
+      let page = 1;
+      while (
+        page < response.pagination.totalPages &&
+        readings.filter(
+          (reading) => isInTimeRange(reading.timestamp) && isInSelectedBatch(reading.timestamp),
+        ).length < 10
+      ) {
+        page += 1;
+        params.set("page", String(page));
+        const nextPage = await api<SensorHistoryResponse>(`/sensor-data/history?${params.toString()}`);
+        readings.push(...nextPage.data);
+      }
+      setLatestReadings(readings.filter(
+        (reading) => isInTimeRange(reading.timestamp) && isInSelectedBatch(reading.timestamp),
+      ).slice(0, 10));
       setLatestError("");
     } catch (err) {
       setLatestError(errorMessage(err));
     } finally {
       setLoadingLatest(false);
     }
-  }, []);
+  }, [batchEnd, batchStart, batches.length, isInSelectedBatch, isInTimeRange, isLatestBatch, nextBatch, rangeDates, selectedBatch]);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -278,81 +631,413 @@ function LiveCompostMonitoring() {
     }
   }, []);
 
-  const refreshHistory = useCallback(async (page: number, from: string, to: string) => {
+  const refreshHistory = useCallback(async (page: number) => {
+    if (batches.length === 0 || !selectedBatch) {
+      setHistoryReadings([]);
+      setHistoryTotal(0);
+      setLoadingHistory(false);
+      onReadinessChange(selectedBatchId, "unknown");
+      return;
+    }
     try {
       const params = new URLSearchParams({ page: String(page) });
-      if (from) params.set("startDate", from);
-      if (to) params.set("endDate", to);
+      if (selectedBatch && !isLatestBatch) {
+        params.set("startAt", new Date(batchStart).toISOString());
+      }
+      if (nextBatch) params.set("endAt", new Date(batchEnd).toISOString());
       const response = await api<SensorHistoryResponse>(`/sensor-data/history?${params.toString()}`);
       setHistoryReadings(response.data);
       setHistoryTotal(response.pagination.total);
+      onReadinessChange(selectedBatch.id, compostReadiness(response.data[0]));
       setHistoryError("");
     } catch (err) {
       setHistoryError(errorMessage(err));
     } finally {
       setLoadingHistory(false);
     }
-  }, []);
+  }, [batchEnd, batchStart, batches.length, isLatestBatch, nextBatch, onReadinessChange, selectedBatch, selectedBatchId]);
 
   useEffect(() => {
     void refreshLatest();
     void refreshStatus();
+  }, [refreshLatest, refreshStatus]);
+
+  useEffect(() => {
+    if (paused) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         void refreshLatest();
         void refreshStatus();
+        void refreshHistory(historyPage);
       }
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [refreshLatest, refreshStatus]);
+  }, [historyPage, paused, refreshHistory, refreshLatest, refreshStatus]);
 
   useEffect(() => {
-    void refreshHistory(historyPage, startDate, endDate);
-  }, [historyPage, startDate, endDate, refreshHistory]);
+    if (paused) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        setCountdown((value) => value <= 1 ? 5 : value - 1);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [paused]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    void refreshHistory(historyPage);
+  }, [historyPage, refreshHistory]);
+
+  useEffect(() => {
+    setHistoryPage(1);
+    setLoadingHistory(true);
+    void refreshLatest();
+    void refreshHistory(1);
+  }, [refreshHistory, refreshLatest, selectedBatchId]);
 
   const historyPages = Math.max(1, Math.ceil(historyTotal / 10));
+  const matchesFilters = (reading: LiveSensorReading) =>
+    (deviceFilter === "all" || reading.deviceId === deviceFilter) &&
+    (!search.trim() || Object.values(reading).some((value) => String(value ?? "").toLowerCase().includes(search.trim().toLowerCase())));
+  const visibleLatest = latestReadings.filter(matchesFilters);
+  const visibleHistory = historyReadings.filter(matchesFilters);
+  const deviceOptions = [...new Set([
+    deviceStatus?.deviceId ?? "ESP32-001",
+    ...latestReadings.map((reading) => reading.deviceId),
+    ...historyReadings.map((reading) => reading.deviceId),
+  ])];
+
+  const exportCsv = async () => {
+    if (!selectedBatch) {
+      setLatestError("Create or select a live batch before exporting readings.");
+      return;
+    }
+    try {
+      const params = new URLSearchParams({ page: "1" });
+      if (rangeStart) params.set("startDate", rangeStart);
+      if (rangeEnd) params.set("endDate", rangeEnd);
+      if (selectedBatch && !isLatestBatch) params.set("startAt", new Date(batchStart).toISOString());
+      if (nextBatch) params.set("endAt", new Date(batchEnd).toISOString());
+      const firstPage = await api<SensorHistoryResponse>(`/sensor-data/history?${params.toString()}`);
+      const rows = [...firstPage.data];
+      for (let page = 2; page <= firstPage.pagination.totalPages; page += 1) {
+        params.set("page", String(page));
+        const nextPage = await api<SensorHistoryResponse>(`/sensor-data/history?${params.toString()}`);
+        rows.push(...nextPage.data);
+      }
+      const filtered = rows.filter(
+        (reading) =>
+          isInTimeRange(reading.timestamp) &&
+          isInSelectedBatch(reading.timestamp) &&
+          matchesFilters(reading),
+      );
+      const headers = ["Time", "Device", "Temperature (°C)", "Moisture (%)", "EC (µS/cm)", "pH", "N (%)", "P (%)", "K (%)", "Ammonia (ppm)"];
+      const csv = [headers, ...filtered.map((reading) => [
+        reading.timestamp, reading.deviceId, reading.temperature, reading.moisture,
+        reading.ec, reading.ph, reading.nitrogen, reading.phosphorus, reading.potassium, reading.ammonia,
+      ])].map((row) => row.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(",")).join("\r\n");
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `compost-readings-${rangeStart || "all"}-to-${rangeEnd || "all"}.csv`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setLatestError(`Could not export readings: ${errorMessage(err)}`);
+    }
+  };
+
+  const updateTimeRange = (range: TimeRange) => {
+    setTimeRange(range);
+    if (range !== "custom") {
+      const dates = rangeDates(range);
+      setCustomStart(dates.startDate);
+      setCustomEnd(dates.endDate);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-4">
+      <TargetPlantingThresholds />
+      <LiveBatchControls
+        batches={orderedBatches}
+        selectedBatchId={selectedBatchId}
+        onSelect={setSelectedBatchId}
+        onDelete={onDeleteBatch}
+        onCreate={(name) => {
+          const now = new Date();
+          const id = `LIVE-${now.toISOString().replace(/\D/g, "").slice(0, 14)}`;
+          const batch = { id, name, startedAt: now.toISOString() };
+          setBatches((current) => [...current, batch]);
+          setSelectedBatchId(id);
+          setHistoryPage(1);
+          setLoadingHistory(true);
+        }}
+      />
       <SensorReadingsTable
         title="Latest ESP32 readings"
-        description="The 10 newest readings saved to the database. Refreshes every 5 seconds while connected."
-        readings={latestReadings}
+        description="Latest database readings for ESP32-001. Auto-refreshes every 5 seconds while live monitoring is active."
+        readings={visibleLatest}
         loading={loadingLatest}
         error={latestError}
         status={deviceStatus?.status ?? null}
         lastSeen={deviceStatus?.lastSeen ?? null}
+        now={now}
+        emptyMessage="No data yet. Waiting for ESP32-001..."
+        controls={{
+          timeRange, setTimeRange: updateTimeRange,
+          startDate: customStart, endDate: customEnd,
+          setStartDate: (value) => { setLoadingHistory(true); setCustomStart(value); setHistoryPage(1); },
+          setEndDate: (value) => { setLoadingHistory(true); setCustomEnd(value); setHistoryPage(1); },
+          device: deviceFilter, setDevice: setDeviceFilter, devices: deviceOptions,
+          search, setSearch,
+          paused, setPaused, countdown, onExport: () => void exportCsv(),
+        }}
+        sortEnabled
       />
 
       <SensorReadingsTable
         title="Reading history"
-        description="Database-backed readings remain available when the ESP32 disconnects. Filter by date."
-        readings={historyReadings}
+        description={selectedBatch && isLatestBatch
+          ? `All ${historyTotal.toLocaleString()} saved sensor readings are displayed in ${selectedBatch.name}.`
+          : selectedBatch
+          ? `Readings assigned to ${selectedBatch.name} from ${new Date(selectedBatch.startedAt).toLocaleString()}${nextBatch ? ` until ${new Date(nextBatch.startedAt).toLocaleString()}` : ""}.`
+          : `All saved sensor readings (${historyTotal.toLocaleString()} total).`}
+        readings={visibleHistory}
         loading={loadingHistory}
         error={historyError}
-        dateFilter={{
-          startDate,
-          endDate,
-          setStartDate: (value) => {
-            setStartDate(value);
-            setHistoryPage(1);
-          },
-          setEndDate: (value) => {
-            setEndDate(value);
-            setHistoryPage(1);
-          },
-        }}
+        status={deviceStatus?.status ?? null}
+        lastSeen={deviceStatus?.lastSeen ?? null}
+        now={now}
         pager={{
-          rows: historyReadings,
+          rows: visibleHistory,
           page: historyPage,
           pages: historyPages,
           total: historyTotal,
           size: 10,
           setPage: setHistoryPage,
         }}
-        emptyMessage={historyTotal === 0 ? "No saved readings match this date range." : "No readings on this page."}
+        emptyMessage="No saved readings match this time range."
+        sortEnabled
       />
     </div>
+  );
+}
+
+function TargetPlantingThresholds() {
+  const thresholds = [
+    {
+      label: "Temp (°C)",
+      bands: [
+        { tone: "optimal", range: "25–30°C", meaning: "Optimal / cured" },
+        { tone: "warning", range: "30–45°C", meaning: "Curing" },
+        { tone: "critical", range: ">45°C", meaning: "Not ready" },
+      ],
+    },
+    {
+      label: "Moisture (%)",
+      bands: [
+        { tone: "optimal", range: "40–60%", meaning: "Optimal" },
+        { tone: "warning", range: "60–65%", meaning: "Slightly high" },
+        { tone: "critical", range: ">65% or <40%", meaning: "Critical" },
+      ],
+    },
+    {
+      label: "EC (µS/cm)",
+      bands: [
+        { tone: "optimal", range: "<3,000", meaning: "Safe for seedlings" },
+        { tone: "warning", range: "3,000–3,500", meaning: "Adult plants only" },
+        { tone: "critical", range: ">3,500", meaning: "Salinity risk" },
+      ],
+    },
+    {
+      label: "pH",
+      bands: [
+        { tone: "optimal", range: "6.0–6.5", meaning: "Optimal" },
+        { tone: "warning", range: ">6.5–9.0", meaning: "Warning" },
+        { tone: "critical", range: "<6.0 or >9.0", meaning: "Critical" },
+      ],
+    },
+    {
+      label: "N (%)",
+      bands: [
+        { tone: "optimal", range: "≥1.5%", meaning: "High value" },
+        { tone: "warning", range: "0.5–1.5%", meaning: "Moderate" },
+        { tone: "critical", range: "<0.5%", meaning: "Low" },
+      ],
+    },
+    {
+      label: "P (%)",
+      bands: [
+        { tone: "optimal", range: "≥0.6%", meaning: "High value" },
+        { tone: "warning", range: "0.2–0.6%", meaning: "Moderate" },
+        { tone: "critical", range: "<0.2%", meaning: "Low" },
+      ],
+    },
+    {
+      label: "K (%)",
+      bands: [
+        { tone: "optimal", range: "≥2.0%", meaning: "High value" },
+        { tone: "warning", range: "0.6–2.0%", meaning: "Moderate" },
+        { tone: "critical", range: "<0.6%", meaning: "Low" },
+      ],
+    },
+    {
+      label: "Ammonia (ppm)",
+      bands: [
+        { tone: "optimal", range: "<75 mg/kg", meaning: "Mature / low risk" },
+        { tone: "warning", range: "75–200 mg/kg", meaning: "Warning" },
+        { tone: "critical", range: ">200 mg/kg", meaning: "Immature / toxicity risk" },
+      ],
+    },
+  ] as const;
+  const toneStyles = {
+    optimal: "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+    warning: "border-amber-500/25 bg-amber-500/10 text-amber-800 dark:text-amber-300",
+    critical: "border-red-500/25 bg-red-500/10 text-red-700 dark:text-red-300",
+  } as const;
+  const legend = [
+    { tone: "optimal", label: "Optimal / ready" },
+    { tone: "warning", label: "Curing / warning" },
+    { tone: "critical", label: "Critical / not ready" },
+  ] as const;
+
+  return (
+    <section aria-labelledby="planting-thresholds-title" className="rounded-xl border bg-card p-4 sm:p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 id="planting-thresholds-title" className="text-base font-semibold">
+            Target Planting Thresholds
+          </h2>
+          <p className="mt-1 text-sm text-foreground/75">
+            Reference ranges for assessing compost maturity and planting readiness.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2" aria-label="Threshold color legend">
+          {legend.map(({ tone, label }) => (
+            <span key={tone} className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium", toneStyles[tone])}>
+              <span className={cn("size-2 rounded-full", tone === "optimal" ? "bg-emerald-500" : tone === "warning" ? "bg-amber-500" : "bg-red-500")} />
+              {label}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        {thresholds.map((threshold) => (
+          <div key={threshold.label} className="rounded-lg border bg-background/50 p-3">
+            <h3 className="mb-2 text-sm font-semibold">{threshold.label}</h3>
+            <div className="flex flex-col gap-1.5">
+              {threshold.bands.map((band) => (
+                <div key={`${band.tone}-${band.range}`} className={cn("flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 rounded-md border px-2 py-1 text-xs", toneStyles[band.tone])}>
+                  <span className="font-semibold tabular-nums">{band.range}</span>
+                  <span className="text-right">{band.meaning}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger
+            type="button"
+            className="mt-3 rounded-sm text-xs text-foreground/70 underline decoration-dotted underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            About these colors
+          </TooltipTrigger>
+          <TooltipContent>
+            Green indicates the target planting range, amber indicates curing or caution, and red indicates a critical value or not ready for planting.
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    </section>
+  );
+}
+
+function LiveBatchControls({
+  batches,
+  selectedBatchId,
+  onSelect,
+  onCreate,
+  onDelete,
+}: {
+  batches: LiveCompostBatch[];
+  selectedBatchId: string | null;
+  onSelect: (id: string | null) => void;
+  onCreate: (name: string) => void;
+  onDelete: (id: string) => void;
+}) {
+  const [name, setName] = useState("CURING-TESTING-A");
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    onCreate(trimmed);
+    setName("");
+  };
+
+  return (
+    <section className="grid gap-4 rounded-xl border bg-card p-4 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,auto)] lg:items-center">
+      <div className="min-w-0">
+        <h2 className="text-sm font-semibold">Live monitoring batches</h2>
+        <p className="mt-1 text-xs text-foreground/75">
+          Live batches are separate from simulation. The newest batch includes all saved sensor history; earlier batches use their start and end times.
+        </p>
+        <div className="mt-2 flex max-w-sm items-end gap-2">
+          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium text-foreground">
+            Display live batch
+            <select
+              value={selectedBatchId ?? ""}
+              onChange={(event) => onSelect(event.target.value || null)}
+              className="h-9 min-w-0 rounded-md border bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {batches.length === 0 ? <option value="" disabled>No live batches yet</option> : null}
+              {batches.map((batch) => (
+                <option key={batch.id} value={batch.id}>
+                  {batch.name} · {new Date(batch.startedAt).toLocaleString()}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-9 gap-2 border-red-500/30 text-red-600 hover:bg-red-500/10 hover:text-red-700 dark:text-red-400"
+            disabled={!selectedBatchId}
+            onClick={() => {
+              const selected = batches.find((batch) => batch.id === selectedBatchId);
+              if (!selected || !window.confirm(`Delete live batch "${selected.name}"?`)) return;
+              onDelete(selected.id);
+            }}
+          >
+            <Trash2 className="size-4" />
+            Delete batch
+          </Button>
+        </div>
+      </div>
+      <form onSubmit={submit} className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end lg:self-end">
+        <label className="grid min-w-0 gap-1 text-xs font-medium text-foreground">
+          New live batch name
+          <input
+            required
+            maxLength={60}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="e.g. Compost Batch 04"
+            className="h-9 w-full min-w-0 rounded-md border bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </label>
+        <Button type="submit" className="h-9 gap-2 whitespace-nowrap">
+          <Plus className="size-4" /> Start live batch
+        </Button>
+      </form>
+    </section>
   );
 }
 
@@ -364,9 +1049,11 @@ function SensorReadingsTable({
   error,
   status,
   lastSeen,
+  now,
   pager,
-  dateFilter,
-  emptyMessage = "No readings have been received yet.",
+  emptyMessage = "No data yet. Waiting for ESP32-001...",
+  controls,
+  sortEnabled = false,
 }: {
   title: string;
   description: string;
@@ -375,6 +1062,7 @@ function SensorReadingsTable({
   error: string;
   status?: "online" | "offline" | null;
   lastSeen?: string | null;
+  now: number;
   pager?: {
     rows: LiveSensorReading[];
     page: number;
@@ -383,125 +1071,275 @@ function SensorReadingsTable({
     size: number;
     setPage: Dispatch<SetStateAction<number>>;
   };
-  dateFilter?: {
+  emptyMessage?: string;
+  controls?: {
+    timeRange: TimeRange;
+    setTimeRange: (value: TimeRange) => void;
     startDate: string;
     endDate: string;
     setStartDate: (value: string) => void;
     setEndDate: (value: string) => void;
+    device: string;
+    setDevice: (value: string) => void;
+    devices: string[];
+    search: string;
+    setSearch: (value: string) => void;
+    paused: boolean;
+    setPaused: (value: boolean) => void;
+    countdown: number;
+    onExport: () => void;
   };
-  emptyMessage?: string;
+  sortEnabled?: boolean;
 }) {
-  return (
-    <section className="rounded-xl border bg-card p-4 sm:p-6">
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 text-lg font-medium">
-            {pager ? <History className="size-5" /> : <Activity className="size-5" />} {title}
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
-        </div>
-        {status !== undefined ? (
-          <span className={cn(
-            "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold",
-            status === "online" ? "bg-success/10 text-success" : status === "offline" ? "bg-muted text-muted-foreground" : "bg-amber-500/10 text-amber-700",
-          )}>
-            {status === "online" ? <Wifi className="size-3.5" /> : status === "offline" ? <WifiOff className="size-3.5" /> : <AlertCircle className="size-3.5" />}
-            {status ? `Device ${status}` : "Device status unavailable"}
-            {lastSeen ? ` · Last seen ${new Date(lastSeen).toLocaleString()}` : ""}
-          </span>
+  const [sortKey, setSortKey] = useState<SensorSortKey>("timestamp");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
+  const stale = status === "offline";
+  const sortedReadings = [...readings].sort((a, b) => {
+    const left = a[sortKey];
+    const right = b[sortKey];
+    const comparison = typeof left === "number" && typeof right === "number"
+      ? left - right
+      : String(left ?? "").localeCompare(String(right ?? ""));
+    return sortDirection === "asc" ? comparison : -comparison;
+  });
+  const toggleSort = (key: SensorSortKey) => {
+    if (sortKey === key) setSortDirection((direction) => direction === "asc" ? "desc" : "asc");
+    else {
+      setSortKey(key);
+      setSortDirection(key === "timestamp" ? "desc" : "asc");
+    }
+  };
+  const sortHeader = (key: SensorSortKey, label: ReactNode) => (
+    <TableHead className="text-left">
+      <button
+        type="button"
+        onClick={() => toggleSort(key)}
+        aria-label={`Sort by ${String(key)}`}
+        className={cn(
+          "inline-flex items-center gap-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        )}
+      >
+        {label}
+        {sortKey === key ? sortDirection === "asc" ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" /> : null}
+      </button>
+    </TableHead>
+  );
+  const metricCell = (key: SensorSortKey, value: number | null, digits = 1) => (
+    <TableCell className={cn("text-left tabular-nums", value === null ? "text-foreground/65" : metricToneClass[metricTone(key, value)])}>
+      {value === null || !Number.isFinite(value)
+        ? <MissingReading offline={stale} />
+        : Number.isInteger(value) || digits === 0 ? value.toLocaleString() : value.toFixed(digits)}
+    </TableCell>
+  );
+  const headerWithHelp = (key: SensorSortKey, label: string) => {
+    const content = metricHeaderDescriptions[key];
+    return (
+      <span className="inline-flex items-center gap-1">
+        {label}
+        {content ? (
+          <Tooltip>
+            <TooltipTrigger
+              type="button"
+              aria-label={`${label} planting-ready threshold`}
+              className="rounded-full text-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Info className="size-3.5" />
+            </TooltipTrigger>
+            <TooltipContent>{content}</TooltipContent>
+          </Tooltip>
         ) : null}
-      </div>
+      </span>
+    );
+  };
 
-      {dateFilter ? (
-        <div className="mb-4 flex flex-wrap items-end gap-3">
-          <label className="grid gap-1 text-sm text-muted-foreground">
-            From
-            <input
-              type="date"
-              value={dateFilter.startDate}
-              max={dateFilter.endDate || undefined}
-              onChange={(event) => dateFilter.setStartDate(event.target.value)}
-              className="h-9 rounded-md border bg-background px-3 text-foreground"
-              aria-label="Filter readings from date"
-            />
-          </label>
-          <label className="grid gap-1 text-sm text-muted-foreground">
-            To
-            <input
-              type="date"
-              value={dateFilter.endDate}
-              min={dateFilter.startDate || undefined}
-              onChange={(event) => dateFilter.setEndDate(event.target.value)}
-              className="h-9 rounded-md border bg-background px-3 text-foreground"
-              aria-label="Filter readings to date"
-            />
-          </label>
-          {(dateFilter.startDate || dateFilter.endDate) ? (
+  return (
+    <TooltipProvider>
+      <section className="rounded-xl border bg-card p-4 sm:p-6">
+        <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-medium">
+              {pager ? <History className="size-5" /> : <Activity className="size-5" />} {title}
+            </h2>
+            <p className="mt-1 text-sm text-foreground/75">{description}</p>
+          </div>
+          {status !== undefined ? (
+            <span
+              title={`ESP32-001 last ping: ${lastSeen ? new Date(lastSeen).toLocaleString() : "not received"}; signal strength and battery level are not reported by this device.`}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold",
+                status === "online" ? "bg-success/10 text-success" : status === "offline" ? "bg-amber-500/15 text-amber-700 dark:text-amber-400" : "bg-muted text-foreground/75",
+              )}
+            >
+              {status === "online" ? <Wifi className="size-3.5" /> : status === "offline" ? <WifiOff className="size-3.5" /> : <AlertCircle className="size-3.5" />}
+              ESP32-001 · {status ?? "Status unavailable"}
+              <span className="ml-1 inline-flex items-center gap-1" title="Signal strength and battery level are not reported by this device.">
+                <Signal className="size-3.5 opacity-60" aria-hidden="true" />
+                <Battery className="size-3.5 opacity-60" aria-hidden="true" />
+                <span className="sr-only">Signal and battery telemetry unavailable</span>
+              </span>
+            </span>
+          ) : null}
+        </div>
+
+        {stale && !pager ? (
+          <div role="status" className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+            <AlertCircle className="size-4 shrink-0" />
+            <strong>Sensor is offline; displayed readings may be stale.</strong>
+            <span>Last synced {relativeTime(lastSeen ?? null, now)}.</span>
+          </div>
+        ) : null}
+
+        {controls ? (
+          <div className="mb-4 flex flex-wrap items-end gap-3 rounded-lg bg-muted/40 p-3">
+            <label className="grid gap-1 text-xs font-medium text-foreground/80">
+              Time range
+              <select
+                value={controls.timeRange}
+                onChange={(event) => controls.setTimeRange(event.target.value as TimeRange)}
+                className="h-9 rounded-md border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <option value="24h">Last 24h</option>
+                <option value="7d">Last 7d</option>
+                <option value="custom">Custom</option>
+              </select>
+            </label>
+            {controls.timeRange === "custom" ? (
+              <>
+                <label className="grid gap-1 text-xs font-medium text-foreground/80">
+                  From
+                  <input type="date" value={controls.startDate} max={controls.endDate || undefined} onChange={(event) => controls.setStartDate(event.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+                </label>
+                <label className="grid gap-1 text-xs font-medium text-foreground/80">
+                  To
+                  <input type="date" value={controls.endDate} min={controls.startDate || undefined} onChange={(event) => controls.setEndDate(event.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+                </label>
+              </>
+            ) : null}
+            <label className="grid gap-1 text-xs font-medium text-foreground/80">
+              Device
+              <select
+                value={controls.device}
+                onChange={(event) => controls.setDevice(event.target.value)}
+                className="h-9 rounded-md border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <option value="all">All devices</option>
+                {controls.devices.map((device) => <option key={device} value={device}>{device}</option>)}
+              </select>
+            </label>
+            <label className="grid gap-1 text-xs font-medium text-foreground/80">
+              Search readings
+              <span className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-foreground/60" />
+                <input
+                  type="search"
+                  value={controls.search}
+                  onChange={(event) => controls.setSearch(event.target.value)}
+                  placeholder="Search values or device"
+                  className="h-9 w-48 rounded-md border bg-background py-1 pl-8 pr-8 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+                {controls.search ? (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => controls.setSearch("")}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-sm text-foreground/65 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <X className="size-4" />
+                  </button>
+                ) : null}
+              </span>
+            </label>
+            <Button type="button" variant="outline" className="h-9 gap-2" onClick={controls.onExport}>
+              <Download className="size-4" /> Export CSV
+            </Button>
             <Button
               type="button"
               variant="outline"
-              className="h-9"
+              className="h-9 gap-2"
               onClick={() => {
-                dateFilter.setStartDate("");
-                dateFilter.setEndDate("");
+                controls.setPaused(!controls.paused);
               }}
+              aria-label={controls.paused ? "Resume live monitoring" : "Pause live monitoring"}
             >
-              Clear dates
+              {controls.paused ? <Play className="size-4" /> : <Pause className="size-4" />}
+              {controls.paused ? "Resume" : "Pause"}
             </Button>
-          ) : null}
-        </div>
-      ) : null}
+            <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-foreground/75" role="status" aria-live="polite">
+              <RefreshCw className={cn("size-3.5", !controls.paused && "animate-spin")} />
+              {controls.paused ? "Paused" : `Refresh in ${controls.countdown}s`}
+            </span>
+          </div>
+        ) : null}
 
-      {error ? (
-        <p role="alert" className="mb-4 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          <AlertCircle className="size-4 shrink-0" /> {error}
-        </p>
-      ) : null}
+        {error ? (
+          <p role="alert" className="mb-4 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <AlertCircle className="size-4 shrink-0" /> {error}
+          </p>
+        ) : null}
 
-      {loading && readings.length === 0 ? (
-        <ListSkeleton rows={3} />
-      ) : readings.length > 0 ? (
-        <div className="overflow-x-auto">
-          <Table className="min-w-[1100px]">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Time</TableHead>
-                <TableHead>Device</TableHead>
-                <TableHead>Temp (°C)</TableHead>
-                <TableHead>Weight (kg)</TableHead>
-                <TableHead>Moisture (%)</TableHead>
-                <TableHead>EC (µS/cm)</TableHead>
-                <TableHead>pH</TableHead>
-                <TableHead>N</TableHead>
-                <TableHead>P</TableHead>
-                <TableHead>K</TableHead>
-                <TableHead>Ammonia (ppm)</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {readings.slice(0, 10).map((reading) => (
-                <TableRow key={`${reading.deviceId}-${reading.timestamp}`}>
-                  <TableCell className="whitespace-nowrap text-muted-foreground">{new Date(reading.timestamp).toLocaleString()}</TableCell>
-                  <TableCell className="font-medium">{reading.deviceId}</TableCell>
-                  <TableCell className="tabular-nums">{reading.temperature}</TableCell>
-                  <TableCell className="tabular-nums">—</TableCell>
-                  <TableCell className="tabular-nums">{reading.moisture}</TableCell>
-                  <TableCell className="tabular-nums">{reading.ec}</TableCell>
-                  <TableCell className="tabular-nums">{reading.ph}</TableCell>
-                  <TableCell className="tabular-nums">{reading.nitrogen}</TableCell>
-                  <TableCell className="tabular-nums">{reading.phosphorus}</TableCell>
-                  <TableCell className="tabular-nums">{reading.potassium}</TableCell>
-                  <TableCell className="tabular-nums">{reading.ammonia ?? "—"}</TableCell>
+        {loading && readings.length === 0 ? (
+          <div className="grid gap-2" aria-label="Loading readings" aria-busy="true">
+            {[0, 1, 2].map((row) => (
+              <div key={row} className="h-10 animate-pulse rounded-md bg-muted" />
+            ))}
+          </div>
+        ) : sortedReadings.length > 0 ? (
+          <div className="max-h-[440px] overflow-auto rounded-md border">
+            <Table className="min-w-[980px]">
+              <TableHeader className="sticky top-0 z-10 bg-card shadow-sm">
+                <TableRow className="hover:bg-card">
+                  {sortEnabled ? sortHeader("timestamp", "Time") : <TableHead>Time</TableHead>}
+                  {sortEnabled ? sortHeader("deviceId", "Device") : <TableHead>Device</TableHead>}
+                  {sortEnabled ? sortHeader("temperature", headerWithHelp("temperature", "Temp (°C)")) : <TableHead>{headerWithHelp("temperature", "Temp (°C)")}</TableHead>}
+                  {sortEnabled ? sortHeader("moisture", headerWithHelp("moisture", "Moisture (%)")) : <TableHead>{headerWithHelp("moisture", "Moisture (%)")}</TableHead>}
+                  {sortEnabled ? sortHeader("ec", headerWithHelp("ec", "EC (µS/cm)")) : <TableHead>{headerWithHelp("ec", "EC (µS/cm)")}</TableHead>}
+                  {sortEnabled ? sortHeader("ph", headerWithHelp("ph", "pH")) : <TableHead>{headerWithHelp("ph", "pH")}</TableHead>}
+                  {sortEnabled ? sortHeader("nitrogen", headerWithHelp("nitrogen", "N (%)")) : <TableHead>{headerWithHelp("nitrogen", "N (%)")}</TableHead>}
+                  {sortEnabled ? sortHeader("phosphorus", headerWithHelp("phosphorus", "P (%)")) : <TableHead>{headerWithHelp("phosphorus", "P (%)")}</TableHead>}
+                  {sortEnabled ? sortHeader("potassium", headerWithHelp("potassium", "K (%)")) : <TableHead>{headerWithHelp("potassium", "K (%)")}</TableHead>}
+                  {sortEnabled ? sortHeader("ammonia", headerWithHelp("ammonia", "Ammonia (ppm)")) : <TableHead>{headerWithHelp("ammonia", "Ammonia (ppm)")}</TableHead>}
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      ) : (
-        <p className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">{emptyMessage}</p>
-      )}
-      {pager ? <TablePager {...pager} /> : null}
-    </section>
+              </TableHeader>
+              <TableBody>
+                {sortedReadings.map((reading) => (
+                  <TableRow key={`${reading.deviceId}-${reading.timestamp}`} className="focus-within:bg-muted/50 hover:bg-muted/60">
+                    <TableCell className="whitespace-nowrap text-left text-foreground/75 tabular-nums">{new Date(reading.timestamp).toLocaleString()}</TableCell>
+                    <TableCell className="font-medium">{reading.deviceId}</TableCell>
+                    {metricCell("temperature", reading.temperature)}
+                    {metricCell("moisture", reading.moisture)}
+                    {metricCell("ec", reading.ec, 0)}
+                    {metricCell("ph", reading.ph)}
+                    {metricCell("nitrogen", reading.nitrogen)}
+                    {metricCell("phosphorus", reading.phosphorus)}
+                    {metricCell("potassium", reading.potassium)}
+                    {metricCell("ammonia", reading.ammonia, 0)}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        ) : (
+          <p className="rounded-lg border border-dashed py-8 text-center text-sm text-foreground/75">{emptyMessage}</p>
+        )}
+        {pager ? <TablePager {...pager} rows={sortedReadings} /> : null}
+      </section>
+    </TooltipProvider>
+  );
+}
+
+function MissingReading({ offline }: { offline: boolean }) {
+  const reason = offline ? "Sensor not connected; no current value is available." : "This measurement was not calibrated or was not included in the reading.";
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        type="button"
+        aria-label={`Reading unavailable: ${reason}`}
+        className="rounded px-1 text-foreground/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        —
+      </TooltipTrigger>
+      <TooltipContent>{reason}</TooltipContent>
+    </Tooltip>
   );
 }
 
