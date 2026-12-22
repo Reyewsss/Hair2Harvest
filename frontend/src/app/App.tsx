@@ -17,6 +17,7 @@ import { PageSkeleton } from "@/shared/ui/page-skeleton";
 // Everything except the sign-in page loads when it is needed.
 const AstrixDashboardDemo = lazy(() => import("../features/overview/data/demo.tsx"));
 const VerifyOtpPage = lazy(() => import("@/features/auth/pages/verify-otp-page.tsx"));
+const UnlockAccountPage = lazy(() => import("@/features/auth/pages/unlock-account-page.tsx"));
 const ForgotPasswordPage = lazy(() => import("@/features/auth/pages/forgot-password-page.tsx"));
 const ResetPasswordPage = lazy(() => import("@/features/auth/pages/reset-password-page.tsx"));
 const ChangePasswordPage = lazy(() => import("@/features/auth/pages/change-password-page.tsx"));
@@ -61,6 +62,7 @@ const App = () => {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/verify-otp" element={<VerifyOtpPage />} />
+          <Route path="/unlock-account" element={<UnlockAccountPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
         </Route>
         <Route element={<ProtectedRoute />}>

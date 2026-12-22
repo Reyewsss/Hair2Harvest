@@ -3,7 +3,7 @@ import type { ChangeEvent, FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Eye, EyeOff } from "lucide-react"; // 👈 Added import
 import Logo from "../../../assets/hair2harvest-logo.svg";
-import { errorMessage } from "@/lib/api";
+import { ApiError, errorMessage } from "@/lib/api";
 import { useAuth } from "../context/auth-context";
 
 const LoginPage = () => {
@@ -37,18 +37,35 @@ const LoginPage = () => {
     setBusy(true);
     try {
       const result = await login(formData.email.trim(), formData.password);
-      if (result.otpRequired) {
+      if ("otpRequired" in result && result.otpRequired) {
         navigate("/verify-otp", {
           state: {
             email: result.email,
             purpose: "login",
           },
         });
+      } else if (
+        "authenticatorRequired" in result &&
+        result.authenticatorRequired
+      ) {
+        navigate("/verify-otp", {
+          state: {
+            email: result.email,
+            purpose: "authenticator",
+            challengeToken: result.challengeToken,
+          },
+        });
       } else {
         navigate("/dashboard", { replace: true });
       }
     } catch (err) {
-      setError(errorMessage(err));
+      if (err instanceof ApiError && err.status === 423) {
+        navigate("/unlock-account", {
+          state: { email: formData.email.trim() },
+        });
+      } else {
+        setError(errorMessage(err));
+      }
     } finally {
       setBusy(false);
     }

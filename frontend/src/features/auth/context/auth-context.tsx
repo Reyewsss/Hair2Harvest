@@ -9,7 +9,12 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { ApiError, clearApiCache, setUnauthorizedHandler } from "@/lib/api";
-import { authApi, type AuthUser } from "../auth-api";
+import {
+  authApi,
+  type AuthenticatorSetup,
+  type AuthUser,
+  type LoginResult,
+} from "../auth-api";
 import { SessionWatcher } from "../components/session-watcher";
 
 // The server's message when there is no session at all, as opposed to one that ran out.
@@ -19,12 +24,15 @@ interface AuthContextValue {
   sessionExpired: boolean; // true after being signed out because the session ended
   user: AuthUser | null;
   loading: boolean; // true while the saved session is being checked on page load
-  /** Resolves with { otpRequired: true } for admin and staff; otherwise the user is signed in. */
-  login: (
+  login: (email: string, password: string) => Promise<LoginResult>;
+  verifyLoginOtp: (email: string, code: string) => Promise<AuthenticatorSetup | void>;
+  verifyAuthenticatorLogin: (challengeToken: string, code: string) => Promise<void>;
+  completeAuthenticatorSetup: (challengeToken: string, code: string) => Promise<void>;
+  unlockAccount: (
     email: string,
     password: string,
-  ) => Promise<{ otpRequired: boolean; email: string }>;
-  verifyLoginOtp: (email: string, code: string) => Promise<void>;
+    code: string,
+  ) => Promise<AuthenticatorSetup | void>;
   logout: () => Promise<void>;
   /** Replace the signed-in user after a profile edit, so the sidebar etc. update. */
   updateUser: (user: AuthUser) => void;
@@ -70,9 +78,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if ("user" in result) {
         setSessionExpired(false);
         setUser(result.user);
-        return { otpRequired: false, email };
       }
-      return { otpRequired: true, email: result.email };
+      return result;
     },
     [],
   );
@@ -81,8 +88,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (email, code) => {
       clearApiCache();
       const result = await authApi.verifyLoginOtp(email, code);
+      if ("user" in result) {
+        setSessionExpired(false);
+        setUser(result.user);
+        return;
+      }
+      return result;
+    },
+    [],
+  );
+
+  const verifyAuthenticatorLogin = useCallback(
+    async (challengeToken: string, code: string) => {
+      clearApiCache();
+      const result = await authApi.verifyAuthenticatorLogin(challengeToken, code);
       setSessionExpired(false);
       setUser(result.user);
+    },
+    [],
+  );
+
+  const completeAuthenticatorSetup = useCallback(
+    async (challengeToken: string, code: string) => {
+      clearApiCache();
+      const result = await authApi.completeAuthenticatorSetup(challengeToken, code);
+      setSessionExpired(false);
+      setUser(result.user);
+    },
+    [],
+  );
+
+  const unlockAccount = useCallback(
+    async (email: string, password: string, code: string) => {
+      clearApiCache();
+      const result = await authApi.unlockAccount(email, password, code);
+      if ("user" in result) {
+        setSessionExpired(false);
+        setUser(result.user);
+        return;
+      }
+      return result;
     },
     [],
   );
@@ -99,8 +144,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, sessionExpired, login, verifyLoginOtp, logout, updateUser: setUser }),
-    [user, loading, sessionExpired, login, verifyLoginOtp, logout],
+    () => ({
+      user,
+      loading,
+      sessionExpired,
+      login,
+      verifyLoginOtp,
+      verifyAuthenticatorLogin,
+      completeAuthenticatorSetup,
+      unlockAccount,
+      logout,
+      updateUser: setUser,
+    }),
+    [
+      user,
+      loading,
+      sessionExpired,
+      login,
+      verifyLoginOtp,
+      verifyAuthenticatorLogin,
+      completeAuthenticatorSetup,
+      unlockAccount,
+      logout,
+    ],
   );
   return (
     <AuthContext.Provider value={value}>

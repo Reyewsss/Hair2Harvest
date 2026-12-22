@@ -18,7 +18,7 @@ import { formatRelativeTime, useAuditNotifications } from "./notification-modal"
 // The audit log records setting names as stored; these are the labels people see on the Security page.
 const LABELS: Record<string, string> = {
   loginMaxAttempts: "Failed attempts allowed",
-  loginLockoutSeconds: "Lockout duration (seconds)",
+  loginLockoutSeconds: "Temporary lock for other roles (seconds)",
   forgotPasswordPerMinute: "Forgot password requests per minute",
   passwordMinLength: "Minimum password length",
   passwordRequireMixedCase: "Require upper and lower case",
@@ -32,7 +32,7 @@ const LABELS: Record<string, string> = {
   sessionInMinutes: "Session length in minutes",
 };
 
-/** "sessionHours: 8 → 2, staffRequiresOtp: false → true" as one readable line per change. */
+/** Human-readable labels for recorded security-setting changes. */
 const readableChanges = (remarks = "") =>
   remarks.split(", ").map((change) => {
     const [key, ...rest] = change.split(": ");

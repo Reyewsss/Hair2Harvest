@@ -25,7 +25,7 @@ const sections: { title: string; description: string; rows: Row[] }[] = [
   {
     title: "Login protection",
     description:
-      "Slows down password and email guessing. The account owner is emailed when a lockout happens.",
+      "After too many wrong passwords, Super Admins and Admins are permanently locked until they verify their password and authenticator app. Other roles have a timed lockout. The account owner is emailed.",
     rows: [
       {
         key: "loginMaxAttempts",
@@ -35,8 +35,8 @@ const sections: { title: string; description: string; rows: Row[] }[] = [
       },
       {
         key: "loginLockoutSeconds",
-        label: "Lockout duration",
-        hint: "How long sign-in stays blocked.",
+        label: "Temporary lock for other roles",
+        hint: "How long non-admin accounts stay locked after too many wrong passwords. Super Admins and Admins require authenticator verification to unlock.",
         unit: "seconds",
       },
       {
@@ -72,9 +72,9 @@ const sections: { title: string; description: string; rows: Row[] }[] = [
     ],
   },
   {
-    title: "Verification codes (OTP)",
+    title: "Email verification codes",
     description:
-      "Super Admin, Admin and Operator always sign in with an emailed code.",
+      "Super Admins and Admins use an authenticator app at sign-in. Email codes remain for password reset, initial authenticator setup, and other roles that require OTP.",
     rows: [
       {
         key: "otpTtlMinutes",

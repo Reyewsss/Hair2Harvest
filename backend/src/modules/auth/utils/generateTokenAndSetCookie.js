@@ -38,3 +38,12 @@ export const clearAuthCookie = (res) => res.clearCookie(COOKIE_NAME, baseCookie(
  */
 export const signResetToken = (user, expiresIn = "10m") =>
   jwt.sign({ id: user.id, tv: user.tokenVersion, purpose: "reset" }, process.env.JWT_SECRET, { expiresIn });
+
+export const signAuthenticatorChallenge = (user, purpose) =>
+  jwt.sign(
+    { id: user.id, tv: user.tokenVersion, purpose },
+    process.env.JWT_SECRET,
+    {
+      expiresIn: purpose.includes("setup") ? "10m" : "5m",
+    },
+  );

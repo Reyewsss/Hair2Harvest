@@ -28,10 +28,10 @@ const SECTIONS: { title: string; entries: Entry[] }[] = [
       {
         threat: "Someone guesses a password by trying many times",
         control:
-          "The account locks after repeated wrong passwords (5 by default) and its owner is emailed.",
-        check: "automated",
+          "Super Admins and Admins are permanently locked after repeated wrong passwords (5 by default), their sessions are revoked, and they must verify their password plus authenticator app to unlock. Other roles use a timed lockout.",
+        check: "partial",
         tested:
-          "A locked account is refused, and the fifth wrong password locks it.",
+          "Timed lockouts are covered by automated tests; permanent admin lockout and authenticator unlock require dedicated tests.",
       },
       {
         threat: "A script floods the sign-in or reset forms",
@@ -68,10 +68,10 @@ const SECTIONS: { title: string; entries: Entry[] }[] = [
       {
         threat: "A stolen password is used to sign in",
         control:
-          "Super Admins, Admins and Operators also enter an emailed code. Staff can be required to as well.",
+          "Super Admins and Admins use a time-based authenticator code. Operators and other accounts requiring OTP continue to use email codes. First-time authenticator enrollment uses email verification.",
         check: "partial",
         tested:
-          "A code works once, expires and stops after 5 wrong guesses. The sign-in step that asks for it was reviewed in code.",
+          "Email codes work once, expire, and stop after 5 wrong guesses. Authenticator setup and sign-in are reviewed in code.",
       },
       {
         threat: "Someone finds out which emails have accounts",

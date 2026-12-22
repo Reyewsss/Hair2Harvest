@@ -31,14 +31,37 @@ export interface ActivityEntry {
 
 export type OtpPurpose = "login" | "reset";
 
-export type LoginResult = { otpRequired: true; email: string } | { otpRequired?: false; user: AuthUser };
+export type AuthenticatorSetup = {
+  authenticatorSetupRequired: true;
+  challengeToken: string;
+  secret: string;
+  otpauthUrl: string;
+};
+
+export type LoginResult =
+  | { otpRequired: true; email: string }
+  | { authenticatorRequired: true; email: string; challengeToken: string }
+  | { user: AuthUser };
+
+export type LoginOtpResult =
+  | { user: AuthUser }
+  | AuthenticatorSetup
+  | { resetToken: string };
 
 export const authApi = {
   me: () => api<{ user: AuthUser; sessionExpiresIn: number; sessionLength: number }>("/auth/me"),
   login: (email: string, password: string) =>
     api<LoginResult>("/auth/login", { body: { email, password } }),
   verifyLoginOtp: (email: string, code: string) =>
-    api<{ user: AuthUser }>("/auth/verify-otp", { body: { email, code, purpose: "login" } }),
+    api<AuthenticatorSetup | { user: AuthUser }>("/auth/verify-otp", { body: { email, code, purpose: "login" } }),
+  verifyAuthenticatorLogin: (challengeToken: string, code: string) =>
+    api<{ user: AuthUser }>("/auth/authenticator/verify", { body: { challengeToken, code } }),
+  completeAuthenticatorSetup: (challengeToken: string, code: string) =>
+    api<{ user: AuthUser }>("/auth/authenticator/setup", { body: { challengeToken, code } }),
+  requestAuthenticatorUnlockCode: (email: string, password: string) =>
+    api<{ message: string }>("/auth/unlock-account/request-code", { body: { email, password } }),
+  unlockAccount: (email: string, password: string, code: string) =>
+    api<AuthenticatorSetup | { user: AuthUser }>("/auth/unlock-account", { body: { email, password, code } }),
   verifyResetOtp: (email: string, code: string) =>
     api<{ resetToken: string }>("/auth/verify-otp", { body: { email, code, purpose: "reset" } }),
   resendOtp: (email: string, purpose: OtpPurpose) => api<{ message: string }>("/auth/resend-otp", { body: { email, purpose } }),

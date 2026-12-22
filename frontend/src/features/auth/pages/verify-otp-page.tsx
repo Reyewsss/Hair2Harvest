@@ -6,26 +6,35 @@ import Logo from "../../../assets/hair2harvest-logo.svg";
 import { toast } from "sonner";
 import { errorMessage } from "@/lib/api";
 import { authApi } from "../auth-api";
-import type { OtpPurpose } from "../auth-api";
+import type { AuthenticatorSetup, OtpPurpose } from "../auth-api";
 import { useAuth } from "../context/auth-context";
+import AuthenticatorSetupQr from "../components/authenticator-setup-qr";
 
 const RESEND_SECONDS = 60;
+type VerificationPurpose = OtpPurpose | "authenticator";
 
 type LocationState = {
   email?: string;
-  purpose?: OtpPurpose; // "login" for admin/staff sign-in, "reset" for a password reset
+  purpose?: VerificationPurpose;
+  challengeToken?: string;
 } | null;
 
 const VerifyOtpPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { verifyLoginOtp } = useAuth();
+  const {
+    verifyLoginOtp,
+    verifyAuthenticatorLogin,
+    completeAuthenticatorSetup,
+  } = useAuth();
 
   const state = location.state as LocationState;
   const email = state?.email ?? "";
   const purpose = state?.purpose;
+  const challengeToken = state?.challengeToken;
 
   const [otp, setOtp] = useState("");
+  const [setup, setSetup] = useState<AuthenticatorSetup | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [cooldown, setCooldown] = useState(RESEND_SECONDS);
@@ -37,7 +46,13 @@ const VerifyOtpPage = () => {
   }, [cooldown]);
 
   // Opened directly (no email in the navigation state): start over.
-  if (!email || !purpose) return <Navigate to="/login" replace />;
+  if (
+    !email ||
+    !purpose ||
+    (purpose === "authenticator" && !challengeToken)
+  ) {
+    return <Navigate to="/login" replace />;
+  }
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -46,8 +61,19 @@ const VerifyOtpPage = () => {
     setError("");
     setBusy(true);
     try {
-      if (purpose === "login") {
-        await verifyLoginOtp(email, otp); // sets the session
+      if (setup) {
+        await completeAuthenticatorSetup(setup.challengeToken, otp);
+        navigate("/dashboard", { replace: true });
+      } else if (purpose === "login") {
+        const result = await verifyLoginOtp(email, otp);
+        if (result && result.authenticatorSetupRequired) {
+          setSetup(result);
+          setOtp("");
+          return;
+        }
+        navigate("/dashboard", { replace: true });
+      } else if (purpose === "authenticator" && challengeToken) {
+        await verifyAuthenticatorLogin(challengeToken, otp);
         navigate("/dashboard", { replace: true });
       } else {
         const { resetToken } = await authApi.verifyResetOtp(email, otp);
@@ -61,6 +87,7 @@ const VerifyOtpPage = () => {
   };
 
   const handleResend = async () => {
+    if (purpose === "authenticator" || setup) return;
     setError("");
     try {
       await authApi.resendOtp(email, purpose);
@@ -81,21 +108,41 @@ const VerifyOtpPage = () => {
             className="w-[80px] h-[80px] object-contain mb-3"
           />
           <h1 className="text-xl font-semibold text-[#41431B]">
-            Check your email
+            {setup
+              ? "Set up your authenticator app"
+              : purpose === "authenticator"
+                ? "Open your authenticator app"
+                : "Check your email"}
           </h1>
           <p className="text-[13px] text-gray-500 mt-2">
-            We sent a 6-digit code to{" "}
-            <span className="font-medium text-[#41431B]">{email}</span>
+            {setup ? (
+              <>
+                Add Hair2Harvest to an authenticator app, enter this setup key,
+                then verify the 6-digit code from the app.
+              </>
+            ) : purpose === "authenticator" ? (
+              "Enter the current 6-digit code for Hair2Harvest. Codes refresh every 30 seconds; if you just used this code, wait for the next one."
+            ) : (
+              <>
+                We sent a 6-digit code to{" "}
+                <span className="font-medium text-[#41431B]">{email}</span>
+              </>
+            )}
           </p>
         </div>
 
         <form onSubmit={handleSubmit}>
+          {setup ? (
+            <AuthenticatorSetupQr setup={setup} />
+          ) : null}
           <div className="mb-6">
             <label
               htmlFor="otp"
               className="block mb-2 text-[13px] font-medium text-[#41431B] text-center"
             >
-              Enter Verification Code
+              {purpose === "authenticator" || setup
+                ? "Authenticator code"
+                : "Enter Verification Code"}
             </label>
             <input
               type="text"
@@ -136,14 +183,16 @@ const VerifyOtpPage = () => {
           </button>
 
           <div className="flex justify-between items-center mt-5 text-[13px]">
-            <button
-              type="button"
-              onClick={handleResend}
-              disabled={cooldown > 0}
-              className="font-medium text-[#AEB784] transition-colors duration-300 hover:text-[#41431B] disabled:opacity-60 disabled:hover:text-[#AEB784]"
-            >
-              {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
-            </button>
+            {purpose !== "authenticator" && !setup ? (
+              <button
+                type="button"
+                onClick={handleResend}
+                disabled={cooldown > 0}
+                className="font-medium text-[#AEB784] transition-colors duration-300 hover:text-[#41431B] disabled:opacity-60 disabled:hover:text-[#AEB784]"
+              >
+                {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
+              </button>
+            ) : <span />}
             <Link
               to="/login"
               className="font-medium text-[#AEB784] transition-colors duration-300 hover:text-[#41431B]"

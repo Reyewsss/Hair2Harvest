@@ -2,6 +2,7 @@
 // Nothing real is touched: the database models are faked and email, SMS, Redis and file storage are off.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 
 // Set before anything is imported. Empty values stop .env from filling in the real ones.
 Object.assign(process.env, {
@@ -26,12 +27,28 @@ const express = (await import("express")).default;
 const cookieParser = (await import("cookie-parser")).default;
 const { User } = await import("../src/modules/auth/authModel.js");
 const Audit = (await import("../src/modules/audit/auditModel.js")).default;
-const { login, resetPassword } = await import("../src/modules/auth/authController.js");
+const {
+  login,
+  resetPassword,
+  completeAuthenticatorSetup,
+  unlockPermanentlyLockedAccount,
+  verifyAuthenticatorLogin,
+  verifyOtp,
+} = await import("../src/modules/auth/authController.js");
 const { UnknownAttempt } = await import("../src/modules/auth/utils/unknownAttempts.js");
 const { verifyToken } = await import("../src/modules/auth/middleware/verifyToken.js");
 const { requirePermission } = await import("../src/modules/auth/middleware/authorize.js");
-const { generateTokenAndSetCookie, signResetToken } = await import("../src/modules/auth/utils/generateTokenAndSetCookie.js");
+const {
+  generateTokenAndSetCookie,
+  signAuthenticatorChallenge,
+  signResetToken,
+} = await import("../src/modules/auth/utils/generateTokenAndSetCookie.js");
 const { issueOtp, checkOtp } = await import("../src/modules/auth/utils/otp.js");
+const {
+  decryptAuthenticatorSecret,
+  encryptAuthenticatorSecret,
+  matchingAuthenticatorStep,
+} = await import("../src/modules/auth/utils/authenticator.js");
 const { validatePassword } = await import("../src/modules/auth/utils/passwordPolicy.js");
 const {
   confirmSuperAdminDeactivation,
@@ -86,13 +103,293 @@ const fakeRes = () => ({
   cookie(name, value, options) { this.cookies[name] = { value, options }; return this; },
 });
 const fakeReq = (extra = {}) => ({ body: {}, cookies: {}, params: {}, ip: "10.0.0.1", get: () => "test", ...extra });
+const base32Bytes = (value) => {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0;
+  let buffer = 0;
+  const bytes = [];
+  for (const character of value) {
+    buffer = (buffer << 5) | alphabet.indexOf(character);
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((buffer >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(bytes);
+};
+const totpCodeAt = (secret, step) => {
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const digest = crypto
+    .createHmac("sha1", base32Bytes(secret))
+    .update(counter)
+    .digest();
+  const offset = digest[digest.length - 1] & 15;
+  const binary =
+    ((digest[offset] & 127) << 24) |
+    ((digest[offset + 1] & 255) << 16) |
+    ((digest[offset + 2] & 255) << 8) |
+    (digest[offset + 3] & 255);
+  return String(binary % 1_000_000).padStart(6, "0");
+};
 
 /* ── Password guessing ── */
+test("authenticator secrets are encrypted and TOTP follows RFC 6238", () => {
+  const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+  const encrypted = encryptAuthenticatorSecret(secret);
+  assert.notEqual(encrypted, secret);
+  assert.equal(decryptAuthenticatorSecret(encrypted), secret);
+  assert.equal(matchingAuthenticatorStep(secret, "287082", 30_000), 1);
+  assert.equal(
+    matchingAuthenticatorStep(secret, totpCodeAt(secret, 0), 30_000),
+    0,
+  );
+  assert.equal(
+    matchingAuthenticatorStep(secret, totpCodeAt(secret, 2), 30_000),
+    2,
+  );
+  assert.equal(
+    matchingAuthenticatorStep(secret, totpCodeAt(secret, 4), 30_000),
+    null,
+  );
+  assert.equal(matchingAuthenticatorStep(secret, "000000", 30_000), null);
+});
+
 test("a locked account is refused before the password is checked", async () => {
   User.findOne = () => query(fakeUser({ lockUntil: new Date(Date.now() + 60_000) }));
   const res = fakeRes();
   await login(fakeReq({ body: { email: "test@example.test", password: "anything" } }), res);
   assert.equal(res.statusCode, 429);
+});
+
+test("the fifth wrong Admin password permanently locks the account and revokes sessions", async () => {
+  const admin = fakeUser({ role: "admin" });
+  User.findOne = () => query(admin);
+  User.findByIdAndUpdate = () =>
+    ({ select: async () => ({ failedAttempts: 5, failedLogins: [] }) });
+  let update;
+  User.updateOne = async (_filter, change) => {
+    update = change;
+    return { matchedCount: 1 };
+  };
+  const originalLog = console.log;
+  console.log = () => {};
+  const res = fakeRes();
+  try {
+    await login(
+      fakeReq({ body: { email: admin.email, password: "wrong" } }),
+      res,
+    );
+  } finally {
+    console.log = originalLog;
+  }
+  assert.equal(res.statusCode, 423);
+  assert.equal(update.$set.permanentlyLocked, true);
+  assert.ok(update.$set.permanentlyLockedAt instanceof Date);
+  assert.equal(update.$set.lockUntil, undefined);
+  assert.equal(update.$inc.tokenVersion, 1);
+});
+
+test("an authenticator code signs in once and cannot be replayed", async () => {
+  const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+  const encryptedSecret = encryptAuthenticatorSecret(secret);
+  const user = fakeUser({
+    role: "admin",
+    authenticatorSecret: encryptedSecret,
+    authenticatorLastUsedStep: 0,
+  });
+  User.findById = () => query(user);
+  User.updateOne = async (_filter, update) => {
+    const step = update.$set.authenticatorLastUsedStep;
+    if (step <= user.authenticatorLastUsedStep) return { matchedCount: 0 };
+    user.authenticatorLastUsedStep = step;
+    return { matchedCount: 1 };
+  };
+  const challengeToken = signAuthenticatorChallenge(
+    user,
+    "authenticator-login",
+  );
+  const step = Math.floor(Date.now() / 30_000);
+  const request = () =>
+    fakeReq({
+      body: { challengeToken, code: totpCodeAt(secret, step) },
+    });
+
+  const first = fakeRes();
+  await verifyAuthenticatorLogin(request(), first);
+  assert.equal(first.statusCode, 200);
+  assert.ok(first.cookies.h2h_token);
+
+  const replay = fakeRes();
+  await verifyAuthenticatorLogin(request(), replay);
+  assert.equal(replay.statusCode, 400);
+  assert.match(replay.body.message, /already used.*next 30-second code/i);
+});
+
+test("first Admin sign-in uses email verification to enroll an authenticator", async () => {
+  const user = fakeUser({ role: "admin" });
+  const emailCode = await issueOtp(user, "login");
+  User.findOne = () => query(user);
+
+  const verifiedEmail = fakeRes();
+  await verifyOtp(
+    fakeReq({
+      body: { email: user.email, code: emailCode, purpose: "login" },
+    }),
+    verifiedEmail,
+  );
+  assert.equal(verifiedEmail.statusCode, 200);
+  assert.equal(verifiedEmail.body.authenticatorSetupRequired, true);
+  assert.ok(verifiedEmail.body.secret);
+  assert.ok(verifiedEmail.body.otpauthUrl.startsWith("otpauth://totp/"));
+  assert.equal(verifiedEmail.cookies.h2h_token, undefined);
+
+  User.findById = () => query(user);
+  User.updateOne = async (_filter, update) => {
+    user.authenticatorSecret = update.$set.authenticatorSecret;
+    user.authenticatorLastUsedStep = update.$set.authenticatorLastUsedStep;
+    return { matchedCount: 1 };
+  };
+  const step = Math.floor(Date.now() / 30_000);
+  const invalidSetup = fakeRes();
+  await completeAuthenticatorSetup(
+    fakeReq({
+      body: {
+        challengeToken: verifiedEmail.body.challengeToken,
+        code: totpCodeAt(verifiedEmail.body.secret, step + 3),
+      },
+    }),
+    invalidSetup,
+  );
+  assert.equal(invalidSetup.statusCode, 400);
+  assert.match(invalidSetup.body.message, /fresh code.*QR code.*time is set automatically/i);
+
+  const setup = fakeRes();
+  await completeAuthenticatorSetup(
+    fakeReq({
+      body: {
+        challengeToken: verifiedEmail.body.challengeToken,
+        code: totpCodeAt(verifiedEmail.body.secret, step),
+      },
+    }),
+    setup,
+  );
+  assert.equal(setup.statusCode, 200);
+  assert.ok(setup.cookies.h2h_token);
+  assert.notEqual(user.authenticatorSecret, verifiedEmail.body.secret);
+
+  const loginChallenge = signAuthenticatorChallenge(user, "authenticator-login");
+  const sameStepLogin = fakeRes();
+  await verifyAuthenticatorLogin(
+    fakeReq({
+      body: {
+        challengeToken: loginChallenge,
+        code: totpCodeAt(verifiedEmail.body.secret, step),
+      },
+    }),
+    sameStepLogin,
+  );
+  assert.equal(sameStepLogin.statusCode, 400);
+  assert.match(sameStepLogin.body.message, /already used.*next 30-second code/i);
+
+  const nextStepLogin = fakeRes();
+  await verifyAuthenticatorLogin(
+    fakeReq({
+      body: {
+        challengeToken: loginChallenge,
+        code: totpCodeAt(verifiedEmail.body.secret, step + 1),
+      },
+    }),
+    nextStepLogin,
+  );
+  assert.equal(nextStepLogin.statusCode, 200);
+  assert.ok(nextStepLogin.cookies.h2h_token);
+});
+
+test("a permanently locked Admin unlocks with password and authenticator code", async () => {
+  const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+  const encryptedSecret = encryptAuthenticatorSecret(secret);
+  const bcrypt = (await import("bcryptjs")).default;
+  const user = fakeUser({
+    role: "admin",
+    password: await bcrypt.hash("Str0ngPassword", 4),
+    authenticatorSecret: encryptedSecret,
+    authenticatorLastUsedStep: 0,
+    permanentlyLocked: true,
+    permanentlyLockedAt: new Date(),
+    tokenVersion: 1,
+  });
+  User.findOne = () => query(user);
+  User.updateOne = async (filter, update) => {
+    assert.equal(filter.permanentlyLocked, true);
+    user.authenticatorLastUsedStep = update.$set.authenticatorLastUsedStep;
+    user.permanentlyLocked = update.$set.permanentlyLocked;
+    return { matchedCount: 1 };
+  };
+  const step = Math.floor(Date.now() / 30_000);
+  const res = fakeRes();
+  await unlockPermanentlyLockedAccount(
+    fakeReq({
+      body: {
+        email: user.email,
+        password: "Str0ngPassword",
+        code: totpCodeAt(secret, step),
+      },
+    }),
+    res,
+  );
+  assert.equal(res.statusCode, 200);
+  assert.equal(user.permanentlyLocked, false);
+  assert.ok(res.cookies.h2h_token);
+});
+
+test("a permanently locked Admin without authenticator can enroll before unlocking", async () => {
+  const bcrypt = (await import("bcryptjs")).default;
+  const user = fakeUser({
+    role: "admin",
+    password: await bcrypt.hash("Str0ngPassword", 4),
+    permanentlyLocked: true,
+    permanentlyLockedAt: new Date(),
+    tokenVersion: 1,
+  });
+  const emailCode = await issueOtp(user, "unlock-account");
+  User.findOne = () => query(user);
+  const recovery = fakeRes();
+  await unlockPermanentlyLockedAccount(
+    fakeReq({
+      body: {
+        email: user.email,
+        password: "Str0ngPassword",
+        code: emailCode,
+      },
+    }),
+    recovery,
+  );
+  assert.equal(recovery.statusCode, 200);
+  assert.equal(recovery.body.authenticatorSetupRequired, true);
+
+  User.findById = () => query(user);
+  User.updateOne = async (_filter, update) => {
+    user.authenticatorSecret = update.$set.authenticatorSecret;
+    user.authenticatorLastUsedStep = update.$set.authenticatorLastUsedStep;
+    user.permanentlyLocked = update.$set.permanentlyLocked;
+    return { matchedCount: 1 };
+  };
+  const step = Math.floor(Date.now() / 30_000);
+  const setup = fakeRes();
+  await completeAuthenticatorSetup(
+    fakeReq({
+      body: {
+        challengeToken: recovery.body.challengeToken,
+        code: totpCodeAt(recovery.body.secret, step),
+      },
+    }),
+    setup,
+  );
+  assert.equal(setup.statusCode, 200);
+  assert.equal(user.permanentlyLocked, false);
+  assert.ok(setup.cookies.h2h_token);
 });
 
 test("the fifth wrong password locks the account", async () => {
