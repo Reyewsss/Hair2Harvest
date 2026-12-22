@@ -103,8 +103,13 @@ export function SuppliersContent({ page = "all" }: { page?: SupplierPage }) {
     refreshing,
   } = useSuppliers();
   const { user } = useAuth();
-  const canEdit = useCan("suppliers:edit");
-  const canApprove = useCan("suppliers:approve");
+  const canCreate = useCan("suppliers:create");
+  const canUpdate = useCan("suppliers:update");
+  const canArchive = useCan("suppliers:archive");
+  const canRestore = useCan("suppliers:restore");
+  const canConsent = useCan("suppliers:consent");
+  const canApprove = useCan("suppliers:candidate-approve");
+  const canReject = useCan("suppliers:candidate-reject");
   const canDelete = user?.role === "superadmin";
   const [search, setSearch] = useState("");
   const [frequency, setFrequency] = useState<FrequencyFilter>("all");
@@ -381,7 +386,7 @@ export function SuppliersContent({ page = "all" }: { page?: SupplierPage }) {
             />
             {refreshing ? "Refreshing..." : "Refresh"}
           </Button>
-          {page === "all" && canEdit && (
+          {page === "all" && canCreate && (
             <Button
               type="button"
               className="h-10 gap-2 px-3.5"
@@ -458,7 +463,11 @@ export function SuppliersContent({ page = "all" }: { page?: SupplierPage }) {
           <AllSuppliersTable
             shops={allRows}
             canApprove={canApprove}
-            canEdit={canEdit}
+            canUpdate={canUpdate}
+            canArchive={canArchive}
+            canRestore={canRestore}
+            canReject={canReject}
+            canConsent={canConsent}
             pending={pending}
             onApprove={(s) => approveShop(s, review(s))}
             onReject={(s) => rejectShop(s, review(s))}
@@ -550,7 +559,7 @@ export function SuppliersContent({ page = "all" }: { page?: SupplierPage }) {
                             <StatusBadge status={s.status} review={s.review} />
                           </TableCell>
                           <TableCell>
-                            {s.consentDocument && canEdit ? (
+                            {s.consentDocument && canConsent ? (
                               <DocumentViewButton
                                 title={`Consent form: ${s.shopName}`}
                                 src={`${API_BASE}/suppliers/${encodeURIComponent(s.id)}/consent`}
@@ -572,7 +581,7 @@ export function SuppliersContent({ page = "all" }: { page?: SupplierPage }) {
                                 icon={Eye}
                                 title="See details"
                               />
-                              {canEdit ? (
+                              {canUpdate ? (
                                 <SupplierIconLink
                                   supplierId={s.id}
                                   icon={Pencil}
@@ -580,7 +589,7 @@ export function SuppliersContent({ page = "all" }: { page?: SupplierPage }) {
                                   edit
                                 />
                               ) : null}
-                              {canEdit ? (
+                              {canArchive ? (
                                 <ActionButton
                                   icon={Archive}
                                   label="Archive"
@@ -617,7 +626,9 @@ export function SuppliersContent({ page = "all" }: { page?: SupplierPage }) {
                   shops={candidates}
                   kind="candidate"
                   canApprove={canApprove}
-                  canEdit={canEdit}
+                  canUpdate={canUpdate}
+                  canArchive={canArchive}
+                  canReject={canReject}
                   pending={pending}
                   onApprove={(s) => approveShop(s, review(s))}
                   onReject={(s) => rejectShop(s, review(s))}
@@ -643,7 +654,9 @@ export function SuppliersContent({ page = "all" }: { page?: SupplierPage }) {
                   shops={rejected}
                   kind="rejected"
                   canApprove={canApprove}
-                  canEdit={canEdit}
+                  canUpdate={canUpdate}
+                  canArchive={canArchive}
+                  canReject={canReject}
                   pending={pending}
                   onApprove={(s) => approveShop(s, review(s))}
                   onReject={(s) => rejectShop(s, review(s))}
@@ -729,9 +742,9 @@ export function SuppliersContent({ page = "all" }: { page?: SupplierPage }) {
                                 icon={Eye}
                                 title="See details"
                               />
-                              {canEdit || canDelete ? (
+                              {canRestore || canDelete ? (
                                 <MoreOptionsMenu>
-                                  {canEdit ? (
+                                  {canRestore ? (
                                     <DropdownMenuItem
                                       disabled={Boolean(pending[s.id])}
                                       onClick={() => {
@@ -792,7 +805,11 @@ export function SuppliersContent({ page = "all" }: { page?: SupplierPage }) {
 function AllSuppliersTable({
   shops,
   canApprove,
-  canEdit,
+  canReject,
+  canUpdate,
+  canArchive,
+  canRestore,
+  canConsent,
   pending,
   onApprove,
   onReject,
@@ -804,7 +821,11 @@ function AllSuppliersTable({
 }: {
   shops: Supplier[];
   canApprove: boolean;
-  canEdit: boolean;
+  canReject: boolean;
+  canUpdate: boolean;
+  canArchive: boolean;
+  canRestore: boolean;
+  canConsent: boolean;
   pending: Record<string, string>;
   onApprove: (supplier: Supplier) => void;
   onReject: (supplier: Supplier) => void;
@@ -926,7 +947,7 @@ function AllSuppliersTable({
                   </span>
                 </TableCell>
                 <TableCell>
-                  {supplier.consentDocument && canEdit ? (
+                  {supplier.consentDocument && canConsent ? (
                     <DocumentViewButton
                       title={`Consent form: ${supplier.shopName}`}
                       src={`${API_BASE}/suppliers/${encodeURIComponent(supplier.id)}/consent`}
@@ -946,7 +967,7 @@ function AllSuppliersTable({
                       icon={Eye}
                       title="See details"
                     />
-                    {!archived && canEdit ? (
+                    {!archived && canUpdate ? (
                       <SupplierIconLink
                         supplierId={supplier.id}
                         icon={Pencil}
@@ -954,7 +975,7 @@ function AllSuppliersTable({
                         edit
                       />
                     ) : null}
-                    {!archived && canEdit ? (
+                    {!archived && canArchive ? (
                       <ActionButton
                         icon={Archive}
                         label="Archive"
@@ -967,9 +988,9 @@ function AllSuppliersTable({
                         onClick={() => onArchive(supplier)}
                       />
                     ) : null}
-                    {archived && (canEdit || canDelete) ? (
+                    {archived && (canRestore || canDelete) ? (
                       <MoreOptionsMenu>
-                        {canEdit ? (
+                        {canRestore ? (
                           <DropdownMenuItem
                             disabled={Boolean(pending[supplier.id])}
                             onClick={() => onRestore(supplier)}
@@ -992,17 +1013,19 @@ function AllSuppliersTable({
                     ) : null}
                     {!archived &&
                     status !== "enrolled" &&
-                    canApprove &&
+                    (canApprove || canReject) &&
                     reviewable ? (
                       <MoreOptionsMenu>
-                        <DropdownMenuItem
-                          disabled={Boolean(pending[supplier.id])}
-                          onClick={() => onApprove(supplier)}
-                        >
-                          <Check className="text-emerald-600 dark:text-emerald-400" />
-                          Approve
-                        </DropdownMenuItem>
-                        {status === "candidate" ? (
+                        {canApprove ? (
+                          <DropdownMenuItem
+                            disabled={Boolean(pending[supplier.id])}
+                            onClick={() => onApprove(supplier)}
+                          >
+                            <Check className="text-emerald-600 dark:text-emerald-400" />
+                            Approve
+                          </DropdownMenuItem>
+                        ) : null}
+                        {canReject && status === "candidate" ? (
                           <DropdownMenuItem
                             disabled={Boolean(pending[supplier.id])}
                             onClick={() => onReject(supplier)}
@@ -1106,7 +1129,9 @@ function ReviewTable({
   shops,
   kind,
   canApprove,
-  canEdit,
+  canReject,
+  canUpdate,
+  canArchive,
   pending,
   onApprove,
   onReject,
@@ -1116,7 +1141,9 @@ function ReviewTable({
   shops: Supplier[];
   kind: "candidate" | "rejected";
   canApprove: boolean;
-  canEdit: boolean;
+  canReject: boolean;
+  canUpdate: boolean;
+  canArchive: boolean;
   pending: Record<string, string>;
   onApprove: (s: Supplier) => void;
   onReject: (s: Supplier) => void;
@@ -1217,7 +1244,7 @@ function ReviewTable({
                       icon={Eye}
                       title="See details"
                     />
-                    {canEdit ? (
+                    {canUpdate ? (
                       <SupplierIconLink
                         supplierId={s.id}
                         icon={Pencil}
@@ -1225,7 +1252,7 @@ function ReviewTable({
                         edit
                       />
                     ) : null}
-                    {canEdit ? (
+                    {canArchive ? (
                       <ActionButton
                         icon={Archive}
                         label="Archive"
@@ -1238,16 +1265,18 @@ function ReviewTable({
                         onClick={() => onArchive(s)}
                       />
                     ) : null}
-                    {canApprove && reviewable ? (
+                    {(canApprove || canReject) && reviewable ? (
                       <MoreOptionsMenu>
-                        <DropdownMenuItem
-                          disabled={Boolean(pending[s.id])}
-                          onClick={() => onApprove(s)}
-                        >
-                          <Check className="text-emerald-600 dark:text-emerald-400" />
-                          Approve
-                        </DropdownMenuItem>
-                        {kind === "candidate" ? (
+                        {canApprove ? (
+                          <DropdownMenuItem
+                            disabled={Boolean(pending[s.id])}
+                            onClick={() => onApprove(s)}
+                          >
+                            <Check className="text-emerald-600 dark:text-emerald-400" />
+                            Approve
+                          </DropdownMenuItem>
+                        ) : null}
+                        {canReject && kind === "candidate" ? (
                           <DropdownMenuItem
                             disabled={Boolean(pending[s.id])}
                             onClick={() => onReject(s)}

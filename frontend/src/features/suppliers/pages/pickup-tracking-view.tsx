@@ -301,7 +301,7 @@ function DayLabel({ date, today, status }: { date?: string; today: string; statu
 
 export function PickupTrackingView() {
   // Only admins and operators verify deliveries; staff collect and hand over.
-  const canVerifyDelivery = useCan("suppliers:edit");
+  const canVerifyDelivery = useCan("suppliers:pickups");
   const [activePickups, setActivePickups] = useState<any[]>([]);
   const [deliveredPickups, setDeliveredPickups] = useState<any[]>([]);
   const [processingId, setProcessingId] = useState<string | null>(null);

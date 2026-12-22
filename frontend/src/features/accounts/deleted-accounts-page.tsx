@@ -28,7 +28,11 @@ function daysRemaining(deletedAt?: string | null) {
   );
 }
 
-export function DeletedAccountsPage() {
+export function DeletedAccountsPage({
+  embedded = false,
+}: {
+  embedded?: boolean;
+}) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState<Record<string, boolean>>({});
@@ -50,6 +54,8 @@ export function DeletedAccountsPage() {
 
   useEffect(() => {
     void load();
+    window.addEventListener("accounts:changed", load);
+    return () => window.removeEventListener("accounts:changed", load);
   }, [load]);
 
   const restore = async (account: Account) => {
@@ -78,11 +84,17 @@ export function DeletedAccountsPage() {
 
   if (loading) return <PageSkeleton variant="table" />;
 
+  const Heading = embedded ? "h2" : "h1";
+
   return (
-    <div className="flex w-full flex-col gap-5 p-4">
+    <div
+      className={`flex w-full flex-col gap-5 ${
+        embedded ? "border-t pt-5" : "p-4"
+      }`}
+    >
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-2">
-          <h1 className="text-2xl font-semibold">Recently Deleted</h1>
+          <Heading className="text-xl font-semibold">Recently Deleted</Heading>
           <p className="text-lg text-muted-foreground">
             Accounts remain recoverable for 30 days before permanent deletion.
           </p>
@@ -141,6 +153,7 @@ export function DeletedAccountsPage() {
                         label="Restore"
                         title="Restore account"
                         tone="success"
+                        iconOnly
                         loading={pending[account.id]}
                         disabled={pending[account.id] || remaining === 0}
                         onClick={() => restore(account)}

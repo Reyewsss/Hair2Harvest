@@ -353,6 +353,10 @@ test("explicit account permissions override role defaults", () => {
   };
   assert.equal(allowed({ role: "staff", permissions: ["inventory:edit"] }, "inventory:edit"), true);
   assert.equal(allowed({ role: "admin", permissions: [] }, "accounts:manage"), false);
+  assert.equal(allowed({ role: "staff", permissions: ["accounts:view"] }, "accounts:view"), true);
+  assert.equal(allowed({ role: "staff", permissions: ["accounts:view"] }, "accounts:create"), false);
+  assert.equal(allowed({ role: "staff", permissions: ["accounts:view"] }, "accounts:manage"), false);
+  assert.equal(allowed({ role: "staff", permissions: ["accounts:manage"] }, "accounts:documents"), true);
 });
 
 test("only Super Admins pass the permanent shop deletion route guard", async () => {

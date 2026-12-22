@@ -2,6 +2,7 @@ import { Router } from "express";
 import { asyncHandler as h } from "../../middleware/asyncHandler.js";
 import { verifyToken } from "../auth/middleware/verifyToken.js";
 import { requirePermission } from "../auth/middleware/authorize.js";
+import { can } from "../auth/utils/permissions.js";
 import { getIdDocument, handleIdUpload, removeIdDocument, setIdDocument } from "./idDocumentController.js";
 import {
 	confirmSuperAdminDeactivation,
@@ -21,23 +22,34 @@ const router = Router();
 
 router.use(h(verifyToken));
 
-router.get("/staff", h(listStaff));
+router.get("/staff", requirePermission("suppliers:pickups"), h(listStaff));
 
-// Admin-only routes
-router.use(requirePermission("accounts:manage"));
-router.get("/", h(listAccounts));
-router.get("/deactivation-requests", h(listSuperAdminDeactivationRequests));
-router.post("/", h(createAccount));
-router.get("/deleted", h(listDeletedAccounts));
-router.post("/:id/deactivation-request", h(requestSuperAdminDeactivation));
-router.post("/:id/deactivation-confirmation", h(confirmSuperAdminDeactivation));
-router.post("/:id/restore", h(restoreAccount));
-router.post("/:id/delete-otp", h(sendAccountDeletionOtp));
-router.patch("/:id", h(updateAccount));
-router.delete("/:id", h(deleteAccount));
-// Optional staff ID file (private; only people who manage accounts can see it)
-router.post("/:id/id-document", handleIdUpload, h(setIdDocument));
-router.get("/:id/id-document", h(getIdDocument));
-router.delete("/:id/id-document", h(removeIdDocument));
+const requireAccountUpdate = (req, res, next) => {
+	const required = [];
+	if (req.body?.firstName !== undefined || req.body?.lastName !== undefined || req.body?.name !== undefined || req.body?.phone !== undefined) {
+		required.push("accounts:update");
+	}
+	if (req.body?.permissions !== undefined) required.push("accounts:permissions");
+	if (req.body?.isActive !== undefined) required.push("accounts:status");
+	if (!required.length || !required.every((permission) => can(req.user, permission))) {
+		return res.status(403).json({ message: "You don't have permission to update these account details." });
+	}
+	return next();
+};
+
+router.get("/", requirePermission("accounts:view"), h(listAccounts));
+router.get("/deactivation-requests", requirePermission("accounts:status"), h(listSuperAdminDeactivationRequests));
+router.post("/", requirePermission("accounts:create"), h(createAccount));
+router.get("/deleted", requirePermission("accounts:view"), h(listDeletedAccounts));
+router.post("/:id/deactivation-request", requirePermission("accounts:status"), h(requestSuperAdminDeactivation));
+router.post("/:id/deactivation-confirmation", requirePermission("accounts:status"), h(confirmSuperAdminDeactivation));
+router.post("/:id/restore", requirePermission("accounts:restore"), h(restoreAccount));
+router.post("/:id/delete-otp", requirePermission("accounts:delete"), h(sendAccountDeletionOtp));
+router.patch("/:id", requireAccountUpdate, h(updateAccount));
+router.delete("/:id", requirePermission("accounts:delete"), h(deleteAccount));
+// Optional staff ID file (private; requires the dedicated document permission).
+router.post("/:id/id-document", requirePermission("accounts:documents"), handleIdUpload, h(setIdDocument));
+router.get("/:id/id-document", requirePermission("accounts:documents"), h(getIdDocument));
+router.delete("/:id/id-document", requirePermission("accounts:documents"), h(removeIdDocument));
 
 export default router;

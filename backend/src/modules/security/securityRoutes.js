@@ -6,9 +6,8 @@ import { getSettings, updateSettings } from "./securityController.js";
 
 const router = Router();
 
-// Super Admin only: the "security:manage" permission is held by no other role.
-router.use(h(verifyToken), requirePermission("security:manage"));
-router.get("/", h(getSettings));
-router.put("/", h(updateSettings));
+router.use(h(verifyToken));
+router.get("/", requirePermission("security:view"), h(getSettings));
+router.put("/", requirePermission("security:update"), h(updateSettings));
 
 export default router;

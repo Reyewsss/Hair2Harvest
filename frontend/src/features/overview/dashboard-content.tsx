@@ -247,7 +247,7 @@ ${activeBatches.length} active, ${activeBatches.filter((b) => b.stage === "compo
           <StreamSection table={streamTables[config.table]} />
         )
       ) : null}
-      {user && can(user, "audit:view") ? <AuditSection /> : null}
+      {user && can(user, "audit:read") ? <AuditSection /> : null}
     </div>
   );
 }

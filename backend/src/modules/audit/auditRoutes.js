@@ -5,9 +5,7 @@ import { exportAudit, listAudit } from "./auditController.js";
 
 const router = express.Router();
 router.use(verifyToken);
-router.use(requirePermission("audit:view"));
-
-router.get("/", listAudit);
-router.get("/export", exportAudit);
+router.get("/", requirePermission("audit:read"), listAudit);
+router.get("/export", requirePermission("audit:export"), exportAudit);
 
 export default router;

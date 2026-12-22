@@ -68,7 +68,7 @@ type ActivePickup = Pickup & { shopLabel?: string; shopArea?: string };
 export function InventoryContent() {
   const { logs = [], loading } = useInventory();
   const { pickups, loading: loadingPickups } = useActivePickups();
-  const canEdit = useCan("inventory:edit");
+  const canEdit = useCan("inventory:process");
 
   const { allSuppliers } = useSuppliers();
   const supplierByCode = useMemo(

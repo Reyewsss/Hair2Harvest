@@ -50,7 +50,7 @@ const fieldClass = "h-10 w-full rounded-lg border-none bg-secondary px-3 text-sm
 export function CompostingContent() {
   const s = useSimulation();
   const { user } = useAuth();
-  const canControl = useCan("monitoring:control"); // Staff can only monitor
+  const canControl = useCan("monitoring:compost-control");
   const [creating, setCreating] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"simulation" | "live">("simulation");
@@ -114,7 +114,7 @@ export function CompostingContent() {
         <LiveCompostMonitoring />
       ) : (
         <>
-          <SimControls />
+          <SimControls permission="monitoring:compost-control" />
 
           {creating && canControl ? (
             <CreateBatchForm
@@ -515,7 +515,7 @@ function CreateBatchForm({
   onDone: (id?: string, remaining?: number) => void;
 }) {
   const s = useSimulation();
-  const canProcess = useCan("inventory:edit"); // the server enforces the same rule
+  const canProcess = useCan("inventory:process"); // the server enforces the same rule
   const free = s.machines.filter((m) => !m.batchId);
   const [recipe, setRecipe] = useState(mockRecipeVersions[0]);
   const [kgText, setKgText] = useState(String(KG_PER_SACK));

@@ -57,7 +57,7 @@ const healthTone: Record<Health, string> = {
 export function MachineContent() {
   const s = useSimulation();
   const { user } = useAuth();
-  const canControl = useCan("monitoring:control"); // Staff can only monitor
+  const canControl = useCan("monitoring:machine-control");
   const operator = user?.name ?? "Operator";
   const [machineId, setMachineId] = useState(s.machines[0]?.id);
   const m = s.machines.find((x) => x.id === machineId) ?? s.machines[0];
@@ -151,7 +151,7 @@ export function MachineContent() {
         </div>
       </div>
 
-      <SimControls />
+      <SimControls permission="monitoring:machine-control" />
 
       <Esp32DeviceStatus />
 

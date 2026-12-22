@@ -9,6 +9,6 @@ export const requireRole =
 export const requirePermission =
   (...permissions) =>
   (req, res, next) =>
-    permissions.every((p) => can(req.user?.role, p))
+    permissions.every((p) => can(req.user, p))
       ? next()
       : res.status(403).json({ message: "You don't have permission to do that." });

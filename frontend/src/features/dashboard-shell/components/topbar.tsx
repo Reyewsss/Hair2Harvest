@@ -52,7 +52,7 @@ export function DashboardTopbar() {
     refresh: refreshAudit,
   } = useAuditNotifications(8, {
     excludeModule: "security",
-    enabled: Boolean(user && can(user, "audit:view")),
+    enabled: Boolean(user && can(user, "audit:read")),
   });
 
   const openMobileSearch = () => {
@@ -152,10 +152,10 @@ export function DashboardTopbar() {
               )}
             </Button>
 
-            {user && can(user, "security:manage") && can(user, "audit:view") ? (
+            {user && can(user, "security:view") && can(user, "audit:read") ? (
               <SecurityNotifications />
             ) : null}
-            {user && can(user, "audit:view") ? (
+            {user && can(user, "audit:read") ? (
               <DropdownMenu
                 onOpenChange={(open) => {
                   if (open) refreshAudit();
@@ -251,7 +251,11 @@ export function DashboardTopbar() {
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : null}
-            {user && can(user, "audit:view") ? <AccountNotifications /> : null}
+            {user &&
+            can(user, "audit:read") &&
+            can(user, "accounts:status") ? (
+              <AccountNotifications />
+            ) : null}
           </div>
         </>
       )}

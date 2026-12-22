@@ -41,7 +41,7 @@ const readableChanges = (remarks = "") =>
   });
 
 export function SecurityNotifications() {
-  const canManage = useCan("security:manage");
+  const canView = useCan("security:view");
   const { entries, isLoading, error, unreadCount, lastSeen, markAllSeen, refresh } = useAuditNotifications(8, {
     module: "security",
     storageKey: "security-notifications:last-seen",
@@ -107,7 +107,7 @@ export function SecurityNotifications() {
             </div>
           )}
         </DropdownMenuGroup>
-        {canManage ? (
+        {canView ? (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem

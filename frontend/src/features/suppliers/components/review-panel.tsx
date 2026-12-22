@@ -59,10 +59,12 @@ export function missingInfo(supplier: Supplier) {
 export function ReviewPanel({
   supplier,
   canApprove,
+  canReject,
   onReview,
 }: {
   supplier: Supplier;
   canApprove: boolean;
+  canReject: boolean;
   onReview: Review;
 }) {
   const rejected = supplier.review === "rejected";
@@ -96,18 +98,20 @@ export function ReviewPanel({
         </div>
       </div>
 
-      {canApprove ? (
+      {canApprove || canReject ? (
         <div className="flex shrink-0 flex-wrap gap-2">
-          {!rejected ? (
+          {!rejected && canReject ? (
             <Button type="button" variant="outline" className="h-10 gap-1.5" onClick={reject}>
               <X className="size-4" />
               Reject
             </Button>
           ) : null}
-          <Button type="button" className="h-10 gap-1.5" onClick={approve}>
-            <Check className="size-4" />
-            {rejected ? "Approve anyway" : "Approve & enroll"}
-          </Button>
+          {canApprove ? (
+            <Button type="button" className="h-10 gap-1.5" onClick={approve}>
+              <Check className="size-4" />
+              {rejected ? "Approve anyway" : "Approve & enroll"}
+            </Button>
+          ) : null}
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">Only an admin can approve this shop.</p>

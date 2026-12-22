@@ -40,7 +40,9 @@ export function AccountNotifications() {
   } = useAuditNotifications(200, {
     module: "accounts",
     storageKey: "accounts-notifications:last-seen",
-    enabled: Boolean(user && can(user, "audit:view")),
+    enabled: Boolean(
+      user && can(user, "audit:read") && can(user, "accounts:status"),
+    ),
   });
   const [requests, setRequests] = useState<SuperAdminDeactivationRequest[]>([]);
   const [requestError, setRequestError] = useState("");

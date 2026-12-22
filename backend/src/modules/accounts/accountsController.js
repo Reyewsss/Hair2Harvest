@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { User } from "../auth/authModel.js";
 import {
   ADMIN_ROLES,
+  PERMISSION_GROUPS,
   PERMISSIONS,
   can,
   permissionsForRole,
@@ -49,6 +50,11 @@ const anotherAccountManagerExists = async (user) =>
     deletedAt: null,
     $or: [
       { permissions: "accounts:manage" },
+      {
+        $and: PERMISSION_GROUPS["accounts:manage"].map((permission) => ({
+          permissions: permission,
+        })),
+      },
       { permissions: { $exists: false }, role: { $in: ADMIN_ROLES } },
     ],
   })) > 0;
@@ -333,8 +339,14 @@ export const updateAccount = async (req, res) => {
     const nextPermissions = [...new Set(permissions)];
     const previousPermissions = user.permissions ?? permissionsForRole(user.role);
     const losesAccountManagement =
-      previousPermissions.includes("accounts:manage") &&
-      !nextPermissions.includes("accounts:manage");
+      can(
+        { role: user.role, permissions: previousPermissions },
+        "accounts:manage",
+      ) &&
+      !can(
+        { role: user.role, permissions: nextPermissions },
+        "accounts:manage",
+      );
     if (losesAccountManagement && !(await anotherAccountManagerExists(user))) {
       return res.status(409).json({ message: "At least one active account manager must remain." });
     }

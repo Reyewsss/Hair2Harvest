@@ -72,8 +72,10 @@ export function SupplierProfilePage({
     reviewSupplier,
     loading,
   } = useSuppliers();
-  const mayEdit = useCan("suppliers:edit");
-  const mayApprove = useCan("suppliers:approve");
+  const mayUpdate = useCan("suppliers:update");
+  const mayApprove = useCan("suppliers:candidate-approve");
+  const mayReject = useCan("suppliers:candidate-reject");
+  const mayRemind = useCan("suppliers:reminder");
 
   const [drawer, setDrawer] = useState<DrawerKind>(null);
   const handledEditRequest = useRef<string | null>(null);
@@ -95,8 +97,8 @@ export function SupplierProfilePage({
     const supplier = suppliers.find((item) => item.id === supplierId);
     if (!supplier) return;
     handledEditRequest.current = requestKey;
-    if (mayEdit && !supplier.archivedAt) setDrawer("edit");
-  }, [loading, mayEdit, openEdit, supplierId, suppliers]);
+    if (mayUpdate && !supplier.archivedAt) setDrawer("edit");
+  }, [loading, mayUpdate, openEdit, supplierId, suppliers]);
 
   useEffect(() => {
     if (!supplierId) return;
@@ -138,8 +140,10 @@ export function SupplierProfilePage({
 
   // Archived shops are read-only until restored from the Contributors page.
   const archived = Boolean(supplier.archivedAt);
-  const canEdit = mayEdit && !archived;
+  const canEdit = mayUpdate && !archived;
   const canApprove = mayApprove && !archived;
+  const canReject = mayReject && !archived;
+  const canSendReminder = mayRemind && !archived;
 
   const close = () => setDrawer(null);
 
@@ -192,7 +196,7 @@ export function SupplierProfilePage({
           </div>
         </div>
 
-        {canEdit ? (
+        {canEdit || canSendReminder ? (
           <div className="flex flex-wrap gap-2">
             {/* <Button
               type="button"
@@ -203,7 +207,7 @@ export function SupplierProfilePage({
               <ClipboardPlus className="size-5" />
               Log Pickup
             </Button> */}
-            <Button
+            {canEdit ? <Button
               type="button"
               variant="secondary"
               className="h-10 gap-1.5 px-3.5"
@@ -211,8 +215,8 @@ export function SupplierProfilePage({
             >
               <Pencil className="size-4" />
               Edit Details
-            </Button>
-            <Button
+            </Button> : null}
+            {canSendReminder ? <Button
               type="button"
               variant="secondary"
               className="h-10 gap-1.5 px-3.5"
@@ -220,7 +224,7 @@ export function SupplierProfilePage({
             >
               <MessageSquare className="size-4" />
               Send SMS Reminder
-            </Button>
+            </Button> : null}
           </div>
         ) : null}
       </div>
@@ -230,7 +234,7 @@ export function SupplierProfilePage({
           This shop is archived. Restore it from the Contributors page to make
           changes.
         </p>
-      ) : !mayEdit ? (
+      ) : !mayUpdate ? (
         <p className="rounded-lg bg-secondary px-4 py-3 text-sm text-muted-foreground">
           View only. Your role can't change supplier records.
         </p>
@@ -240,6 +244,7 @@ export function SupplierProfilePage({
         <ReviewPanel
           supplier={supplier}
           canApprove={canApprove}
+          canReject={canReject}
           onReview={(status, remarks) =>
             reviewSupplier(supplier.id, status, remarks)
           }

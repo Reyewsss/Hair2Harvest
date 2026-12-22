@@ -1,8 +1,11 @@
 export const ACCOUNTS_HREF = "/accounts";
 
 export const accountsTabs = [
-  { value: "permissions", label: "Permissions", href: `${ACCOUNTS_HREF}/permissions` },
-  { value: "deleted", label: "Recently Deleted", href: `${ACCOUNTS_HREF}/deleted` },
+  { value: "all", label: "All", href: ACCOUNTS_HREF },
+  { value: "superadmin", label: "Super Admin", href: `${ACCOUNTS_HREF}/superadmin` },
+  { value: "admin", label: "Admin", href: `${ACCOUNTS_HREF}/admin` },
+  { value: "operator", label: "Operator", href: `${ACCOUNTS_HREF}/operator` },
+  { value: "staff", label: "Staff", href: `${ACCOUNTS_HREF}/staff` },
 ];
 
 export const getActiveAccountTab = (pathname: string) =>

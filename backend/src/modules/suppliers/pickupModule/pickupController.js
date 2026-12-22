@@ -379,7 +379,7 @@ export async function updateStatus(req, res) {
       return res.status(400).json({ message: `Only a ${allowedFrom[status]} pickup can be marked ${status}.` });
     }
 
-    const canManage = can(req.user?.role, "suppliers:edit");
+    const canManage = can(req.user, "suppliers:pickups");
     // Delivery is verified by an admin or operator, never by the staff who collected.
     if (status === "delivered" && !canManage) {
       return res.status(403).json({ message: "Only an admin or operator can verify a delivery." });

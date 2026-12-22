@@ -6,9 +6,9 @@ import { consumeSacks, getStock, listLogs } from "./inventoryController.js";
 const router = express.Router();
 router.use(verifyToken);
 
-router.get("/", listLogs);
-router.get("/stock", getStock);
+router.get("/", requirePermission("inventory:view"), listLogs);
+router.get("/stock", requirePermission("inventory:view"), getStock);
 // Taking sacks out of stock (e.g. starting a compost batch): admin and operator only.
-router.post("/processed", requirePermission("inventory:edit"), consumeSacks);
+router.post("/processed", requirePermission("inventory:process"), consumeSacks);
 
 export default router;

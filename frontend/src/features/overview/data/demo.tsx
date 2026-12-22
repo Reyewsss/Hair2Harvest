@@ -22,9 +22,9 @@ const AccountManagementContent = lazy(() =>
     default: m.AccountManagementContent,
   })),
 );
-const PermissionsControlPage = lazy(() =>
-  import("@/features/accounts/permissions-control-page").then((m) => ({
-    default: m.PermissionsControlPage,
+const AccountDetailsPage = lazy(() =>
+  import("../../accounts/accounts-content").then((m) => ({
+    default: m.AccountDetailsPage,
   })),
 );
 const DeletedAccountsPage = lazy(() =>
@@ -107,15 +107,32 @@ function DashboardRoute() {
   } else if (pathname === "/profile") {
     content = <ProfilePage />;
   } else if (pathname === "/accounts") {
-    content = <AccountManagementContent />;
+    content = <AccountManagementContent key={pathname} roleFilter="all" />;
+  } else if (pathname === "/accounts/superadmin") {
+    content = (
+      <AccountManagementContent key={pathname} roleFilter="superadmin" />
+    );
+  } else if (pathname === "/accounts/admin") {
+    content = <AccountManagementContent key={pathname} roleFilter="admin" />;
+  } else if (pathname === "/accounts/operator") {
+    content = <AccountManagementContent key={pathname} roleFilter="operator" />;
+  } else if (pathname === "/accounts/staff") {
+    content = <AccountManagementContent key={pathname} roleFilter="staff" />;
   } else if (pathname === "/security") {
     content = <SecurityContent />;
   } else if (pathname === "/security/document") {
     content = <SecurityDocument />;
   } else if (pathname === "/accounts/permissions") {
-    content = <PermissionsControlPage />;
+    content = <AccountManagementContent key={pathname} roleFilter="all" />;
   } else if (pathname === "/accounts/deleted") {
     content = <DeletedAccountsPage />;
+  } else if (pathname.startsWith("/accounts/")) {
+    content = (
+      <AccountDetailsPage
+        key={pathname}
+        accountId={decodeURIComponent(pathname.slice("/accounts/".length))}
+      />
+    );
   } else if (pathname === "/inventory") {
     content = <InventoryContent />;
   } else if (pathname === "/inventory/overview") {

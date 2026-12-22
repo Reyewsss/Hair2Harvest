@@ -224,7 +224,7 @@ function SearchResults({
   const { navigate } = useDashboardNavigation();
   const { user } = useAuth();
   const { suppliers, loading: suppliersLoading } = useSuppliers();
-  const isAdmin = !!user && can(user, "accounts:manage");
+  const isAdmin = !!user && can(user, "accounts:view");
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);

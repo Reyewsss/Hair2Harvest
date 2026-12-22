@@ -4,12 +4,13 @@ import { confirm } from "@/shared/ui/modal";
 import { showResult } from "@/shared/ui/result-modal";
 import { cn } from "@/lib/utils";
 import { useCan } from "@/features/auth/access";
+import type { Permission } from "@/features/auth/permissions";
 import { SPEEDS, formatSimTime, sim, useSimulation } from "./sim-store";
 
 /** Simulation banner + clock controls, shared by the Machine and Compost pages. */
-export function SimControls() {
+export function SimControls({ permission }: { permission: Permission }) {
   const s = useSimulation();
-  const canControl = useCan("monitoring:control");
+  const canControl = useCan(permission);
 
   // Staff watch the simulation but can't change it.
   if (!canControl) {

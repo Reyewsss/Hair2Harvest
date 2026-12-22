@@ -5,6 +5,7 @@ import { RotateCcw } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { confirm } from "@/shared/ui/modal";
 import { PageSkeleton } from "@/shared/ui/page-skeleton";
+import { useCan } from "@/features/auth/access";
 import { errorMessage } from "@/lib/api";
 import {
   securityApi,
@@ -139,6 +140,7 @@ const sections: { title: string; description: string; rows: Row[] }[] = [
 ];
 
 export function SecurityContent() {
+  const canUpdate = useCan("security:update");
   const [saved, setSaved] = useState<SecuritySettings | null>(null);
   const [draft, setDraft] = useState<SecuritySettings | null>(null);
   const [fields, setFields] = useState<Fields | null>(null);
@@ -249,8 +251,8 @@ export function SecurityContent() {
       <div className="space-y-2">
         <h1 className="text-2xl font-semibold">Security Control</h1>
         <p className="text-lg text-muted-foreground">
-          Security rules for the whole system. Only a Super Admin can change
-          them, and every change is logged.
+          Security rules for the whole system. Changes require the security
+          update permission and are logged.
         </p>
         <DashboardLink
           href="/security/document"
@@ -297,6 +299,7 @@ export function SecurityContent() {
                       type="checkbox"
                       className="size-5 accent-[var(--primary)]"
                       checked={Boolean(value)}
+                      disabled={!canUpdate || busy}
                       onChange={(e) => set(row.key, e.target.checked)}
                     />
                   ) : (
@@ -321,6 +324,7 @@ export function SecurityContent() {
                           hasUnitChoice && draft.sessionInMinutes ? 5 : info.max
                         }
                         step={1}
+                        disabled={!canUpdate || busy}
                         aria-label={row.label}
                         readOnly={hasUnitChoice && draft.sessionInMinutes}
                         value={
@@ -358,6 +362,7 @@ export function SecurityContent() {
                               <input
                                 type="checkbox"
                                 className="size-4 accent-[var(--primary)]"
+                                disabled={!canUpdate || busy}
                                 checked={
                                   draft.sessionInMinutes === unit.minutes
                                 }
@@ -395,7 +400,7 @@ export function SecurityContent() {
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       {notice ? <p className="text-sm text-success">{notice}</p> : null}
 
-      <div className="flex flex-wrap items-center gap-3">
+      {canUpdate ? <div className="flex flex-wrap items-center gap-3">
         <Button
           type="button"
           className="h-10 px-5"
@@ -436,7 +441,7 @@ export function SecurityContent() {
           <RotateCcw className="size-4" />
           Back to default
         </Button>
-      </div>
+      </div> : null}
     </div>
   );
 }

@@ -122,7 +122,7 @@ function NavItem({ item }: { item: NavigationItem }) {
   // The Accounts tab shows the real number of accounts (admins only, matching the page itself).
   const isAccountsItem = item.href === "/accounts";
   const accountCount = useAccountCount(
-    isAccountsItem && Boolean(user && can(user, "accounts:manage")),
+    isAccountsItem && Boolean(user && can(user, "accounts:view")),
     pathname,
   );
   const badge = isAccountsItem
@@ -183,7 +183,8 @@ type NavGroupConfig = {
 
 const navGroups: Record<string, NavGroupConfig> = {
   [ACCOUNTS_HREF]: {
-    overview: true,
+    overview: false,
+    toggleOnClick: true,
     items: accountsTabs,
     isSection: isAccountSection,
     activeItem: getActiveAccountTab,
