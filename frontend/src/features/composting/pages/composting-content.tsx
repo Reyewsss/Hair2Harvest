@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
 import {
   Activity,
   AlertCircle,
@@ -32,6 +32,7 @@ import { RecordCard } from "@/shared/ui/record-card";
 import { TablePager, usePaged } from "@/shared/ui/table-pager";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/shared/ui/table.tsx";
 import { showResult } from "@/shared/ui/result-modal";
+import { confirm } from "@/shared/ui/modal";
 import { AnimatedNumber } from "@/shared/ui/animated-number";
 import { cn } from "@/lib/utils";
 import { api, errorMessage } from "@/lib/api";
@@ -69,15 +70,16 @@ export function CompostingContent() {
   const s = useSimulation();
   const { user } = useAuth();
   const canControl = useCan("monitoring:compost-control");
+  const canDeleteLiveBatch = useCan("monitoring:compost-batch-delete");
   const [creating, setCreating] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"simulation" | "live">("simulation");
   const [switchingMode, setSwitchingMode] = useState(false);
   const [livePaused, setLivePaused] = useState(false);
-  const [liveBatches, setLiveBatches] = useState<LiveCompostBatch[]>(loadLiveCompostBatches);
-  const [selectedLiveBatchId, setSelectedLiveBatchId] = useState<string | null>(
-    () => liveBatches[liveBatches.length - 1]?.id ?? null,
-  );
+  const [liveBatches, setLiveBatches] = useState<LiveCompostBatch[]>([]);
+  const [selectedLiveBatchId, setSelectedLiveBatchId] = useState<string | null>(null);
+  const [liveBatchError, setLiveBatchError] = useState("");
+  const knownActiveBatchId = useRef<string | null>(null);
   const [liveReadiness, setLiveReadiness] = useState<{
     batchId: string | null;
     status: CompostReadiness;
@@ -85,6 +87,35 @@ export function CompostingContent() {
   const handleLiveReadiness = useCallback((batchId: string | null, status: CompostReadiness) => {
     if (batchId === selectedLiveBatchId) setLiveReadiness({ batchId, status });
   }, [selectedLiveBatchId]);
+  const refreshLiveBatches = useCallback(async () => {
+    try {
+      const response = await api<LiveBatchesResponse>("/live-compost-batches");
+      setLiveBatches(response.data);
+      const activeBatchChanged = response.activeBatchId !== knownActiveBatchId.current;
+      knownActiveBatchId.current = response.activeBatchId;
+      setSelectedLiveBatchId((current) => {
+        if (activeBatchChanged && response.activeBatchId) return response.activeBatchId;
+        if (response.data.some((batch) => batch.id === current)) return current;
+        return response.activeBatchId ?? response.data[0]?.id ?? null;
+      });
+      setLiveBatchError("");
+    } catch (error) {
+      setLiveBatchError(errorMessage(error));
+    }
+  }, []);
+  const createLiveBatch = useCallback(async (name: string) => {
+    const response = await api<{ data: LiveCompostBatch }>("/live-compost-batches", {
+      body: { name },
+    });
+    await refreshLiveBatches();
+    setSelectedLiveBatchId(response.data.id);
+    setLiveReadiness({ batchId: response.data.id, status: "unknown" });
+  }, [refreshLiveBatches]);
+  const deleteLiveBatch = useCallback(async (id: string) => {
+    await api(`/live-compost-batches/${encodeURIComponent(id)}`, { method: "DELETE" });
+    await refreshLiveBatches();
+    setLiveReadiness({ batchId: null, status: "unknown" });
+  }, [refreshLiveBatches]);
 
   // Raw hair on hand comes from the real inventory (sacks); starting a batch deducts from it.
   const [onHand, setOnHand] = useState<number | null>(null);
@@ -93,12 +124,11 @@ export function CompostingContent() {
   }, []);
   useEffect(refreshStock, [refreshStock]);
   useEffect(() => {
-    try {
-      window.localStorage.setItem(LIVE_BATCH_STORAGE_KEY, JSON.stringify(liveBatches));
-    } catch (error) {
-      console.error("Could not save live compost batches:", error);
-    }
-  }, [liveBatches]);
+    if (activeTab !== "live") return;
+    void refreshLiveBatches();
+    const timer = window.setInterval(() => void refreshLiveBatches(), 15_000);
+    return () => window.clearInterval(timer);
+  }, [activeTab, refreshLiveBatches]);
 
   const historyPaged = usePaged(s.batches); // 10 rows per page
 
@@ -216,21 +246,16 @@ export function CompostingContent() {
           paused={livePaused}
           setPaused={setLivePaused}
           batches={liveBatches}
-          setBatches={setLiveBatches}
           selectedBatchId={selectedLiveBatchId}
           setSelectedBatchId={(id) => {
             setSelectedLiveBatchId(id);
             setLiveReadiness({ batchId: id, status: "unknown" });
           }}
+          batchError={liveBatchError}
+          canDeleteBatch={canDeleteLiveBatch}
+          onCreateBatch={createLiveBatch}
+          onDeleteBatch={deleteLiveBatch}
           onReadinessChange={handleLiveReadiness}
-          onDeleteBatch={(id) => {
-            setLiveBatches((current) => current.filter((batch) => batch.id !== id));
-            if (selectedLiveBatchId !== id) return;
-            const remainingBatches = liveBatches.filter((batch) => batch.id !== id);
-            const nextSelected = remainingBatches[remainingBatches.length - 1]?.id ?? null;
-            setSelectedLiveBatchId(nextSelected);
-            setLiveReadiness({ batchId: nextSelected, status: "unknown" });
-          }}
         />
       ) : (
         <>
@@ -380,33 +405,14 @@ type LiveCompostBatch = {
   id: string;
   name: string;
   startedAt: string;
+  endedAt: string | null;
 };
 
-const LIVE_BATCH_STORAGE_KEY = "h2h-live-compost-batches-v1";
-
-function loadLiveCompostBatches(): LiveCompostBatch[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const stored = window.localStorage.getItem(LIVE_BATCH_STORAGE_KEY);
-    if (!stored) return [];
-    const parsed: unknown = JSON.parse(stored);
-    if (!Array.isArray(parsed)) {
-      throw new Error("Stored live batches must be an array.");
-    }
-    const batches = parsed.filter(
-      (batch): batch is LiveCompostBatch =>
-        typeof batch?.id === "string" &&
-        typeof batch?.name === "string" &&
-        typeof batch?.startedAt === "string" &&
-        Number.isFinite(new Date(batch.startedAt).getTime()),
-    ).sort((left, right) => left.startedAt.localeCompare(right.startedAt));
-    if (batches.length > 0) batches[0] = { ...batches[0], name: "CURING-TESTING-A" };
-    return batches;
-  } catch (error) {
-    console.error("Could not load saved live compost batches:", error);
-    return [];
-  }
-}
+type LiveBatchesResponse = {
+  success: boolean;
+  data: LiveCompostBatch[];
+  activeBatchId: string | null;
+};
 
 type SensorHistoryResponse = {
   success: boolean;
@@ -499,20 +505,24 @@ function LiveCompostMonitoring({
   paused,
   setPaused,
   batches,
-  setBatches,
   selectedBatchId,
   setSelectedBatchId,
+  batchError,
+  canDeleteBatch,
+  onCreateBatch,
   onReadinessChange,
   onDeleteBatch,
 }: {
   paused: boolean;
   setPaused: (paused: boolean) => void;
   batches: LiveCompostBatch[];
-  setBatches: Dispatch<SetStateAction<LiveCompostBatch[]>>;
   selectedBatchId: string | null;
   setSelectedBatchId: (id: string | null) => void;
+  batchError: string;
+  canDeleteBatch: boolean;
+  onCreateBatch: (name: string) => Promise<void>;
   onReadinessChange: (batchId: string | null, status: CompostReadiness) => void;
-  onDeleteBatch: (id: string) => void;
+  onDeleteBatch: (id: string) => Promise<void>;
 }) {
   const [latestReadings, setLatestReadings] = useState<LiveSensorReading[]>([]);
   const [historyReadings, setHistoryReadings] = useState<LiveSensorReading[]>([]);
@@ -549,18 +559,16 @@ function LiveCompostMonitoring({
   const selectedBatch = selectedBatchIndex >= 0
     ? orderedBatches[selectedBatchIndex]
     : null;
-  const isLatestBatch = selectedBatch !== null && selectedBatchIndex === orderedBatches.length - 1;
-  const nextBatch = selectedBatchIndex >= 0
-    ? orderedBatches[selectedBatchIndex + 1] ?? null
-    : null;
-  const batchStart = selectedBatch && !isLatestBatch
+  const batchStart = selectedBatch
     ? new Date(selectedBatch.startedAt).getTime()
     : -Infinity;
-  const batchEnd = nextBatch ? new Date(nextBatch.startedAt).getTime() : Infinity;
+  const batchEnd = selectedBatch?.endedAt
+    ? new Date(selectedBatch.endedAt).getTime()
+    : Infinity;
   const isInSelectedBatch = useCallback((timestamp: string) => {
     const time = new Date(timestamp).getTime();
-    return isLatestBatch || (time >= batchStart && time < batchEnd);
-  }, [batchEnd, batchStart, isLatestBatch]);
+    return time >= batchStart && time < batchEnd;
+  }, [batchEnd, batchStart]);
 
   const isInTimeRange = useCallback((timestamp: string) => {
     const time = new Date(timestamp).getTime();
@@ -580,10 +588,10 @@ function LiveCompostMonitoring({
     }
     try {
       const { startDate, endDate } = rangeDates();
-      const batchStartDate = selectedBatch && !isLatestBatch
+      const batchStartDate = selectedBatch
         ? localDateInput(new Date(batchStart))
         : "";
-      const batchEndDate = nextBatch
+      const batchEndDate = selectedBatch?.endedAt
         ? localDateInput(new Date(batchEnd - 1))
         : "";
       const effectiveStart = startDate && batchStartDate
@@ -595,8 +603,7 @@ function LiveCompostMonitoring({
       const params = new URLSearchParams({ page: "1" });
       if (effectiveStart) params.set("startDate", effectiveStart);
       if (effectiveEnd) params.set("endDate", effectiveEnd);
-      if (selectedBatch && !isLatestBatch) params.set("startAt", new Date(batchStart).toISOString());
-      if (nextBatch) params.set("endAt", new Date(batchEnd).toISOString());
+      params.set("batchId", selectedBatch.id);
       const response = await api<SensorHistoryResponse>(`/sensor-data/history?${params.toString()}`);
       const readings = [...response.data];
       let page = 1;
@@ -620,7 +627,7 @@ function LiveCompostMonitoring({
     } finally {
       setLoadingLatest(false);
     }
-  }, [batchEnd, batchStart, batches.length, isInSelectedBatch, isInTimeRange, isLatestBatch, nextBatch, rangeDates, selectedBatch]);
+  }, [batchEnd, batchStart, batches.length, isInSelectedBatch, isInTimeRange, rangeDates, selectedBatch]);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -641,10 +648,7 @@ function LiveCompostMonitoring({
     }
     try {
       const params = new URLSearchParams({ page: String(page) });
-      if (selectedBatch && !isLatestBatch) {
-        params.set("startAt", new Date(batchStart).toISOString());
-      }
-      if (nextBatch) params.set("endAt", new Date(batchEnd).toISOString());
+      params.set("batchId", selectedBatch.id);
       const response = await api<SensorHistoryResponse>(`/sensor-data/history?${params.toString()}`);
       setHistoryReadings(response.data);
       setHistoryTotal(response.pagination.total);
@@ -655,7 +659,7 @@ function LiveCompostMonitoring({
     } finally {
       setLoadingHistory(false);
     }
-  }, [batchEnd, batchStart, batches.length, isLatestBatch, nextBatch, onReadinessChange, selectedBatch, selectedBatchId]);
+  }, [onReadinessChange, batches.length, selectedBatch, selectedBatchId]);
 
   useEffect(() => {
     void refreshLatest();
@@ -721,8 +725,7 @@ function LiveCompostMonitoring({
       const params = new URLSearchParams({ page: "1" });
       if (rangeStart) params.set("startDate", rangeStart);
       if (rangeEnd) params.set("endDate", rangeEnd);
-      if (selectedBatch && !isLatestBatch) params.set("startAt", new Date(batchStart).toISOString());
-      if (nextBatch) params.set("endAt", new Date(batchEnd).toISOString());
+      params.set("batchId", selectedBatch.id);
       const firstPage = await api<SensorHistoryResponse>(`/sensor-data/history?${params.toString()}`);
       const rows = [...firstPage.data];
       for (let page = 2; page <= firstPage.pagination.totalPages; page += 1) {
@@ -767,14 +770,12 @@ function LiveCompostMonitoring({
       <LiveBatchControls
         batches={orderedBatches}
         selectedBatchId={selectedBatchId}
+        batchError={batchError}
+        canDeleteBatch={canDeleteBatch}
         onSelect={setSelectedBatchId}
         onDelete={onDeleteBatch}
-        onCreate={(name) => {
-          const now = new Date();
-          const id = `LIVE-${now.toISOString().replace(/\D/g, "").slice(0, 14)}`;
-          const batch = { id, name, startedAt: now.toISOString() };
-          setBatches((current) => [...current, batch]);
-          setSelectedBatchId(id);
+        onCreate={async (name) => {
+          await onCreateBatch(name);
           setHistoryPage(1);
           setLoadingHistory(true);
         }}
@@ -803,11 +804,9 @@ function LiveCompostMonitoring({
 
       <SensorReadingsTable
         title="Reading history"
-        description={selectedBatch && isLatestBatch
-          ? `All ${historyTotal.toLocaleString()} saved sensor readings are displayed in ${selectedBatch.name}.`
-          : selectedBatch
-          ? `Readings assigned to ${selectedBatch.name} from ${new Date(selectedBatch.startedAt).toLocaleString()}${nextBatch ? ` until ${new Date(nextBatch.startedAt).toLocaleString()}` : ""}.`
-          : `All saved sensor readings (${historyTotal.toLocaleString()} total).`}
+        description={selectedBatch
+          ? `${historyTotal.toLocaleString()} sensor readings recorded during ${selectedBatch.name}.`
+          : "Start a live batch to collect sensor readings."}
         readings={visibleHistory}
         loading={loadingHistory}
         error={historyError}
@@ -962,24 +961,38 @@ function TargetPlantingThresholds() {
 function LiveBatchControls({
   batches,
   selectedBatchId,
+  batchError,
+  canDeleteBatch,
   onSelect,
   onCreate,
   onDelete,
 }: {
   batches: LiveCompostBatch[];
   selectedBatchId: string | null;
+  batchError: string;
+  canDeleteBatch: boolean;
   onSelect: (id: string | null) => void;
-  onCreate: (name: string) => void;
-  onDelete: (id: string) => void;
+  onCreate: (name: string) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
 }) {
   const [name, setName] = useState("CURING-TESTING-A");
+  const [saving, setSaving] = useState(false);
+  const [actionError, setActionError] = useState("");
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = name.trim();
-    if (!trimmed) return;
-    onCreate(trimmed);
-    setName("");
+    if (!trimmed || saving) return;
+    setSaving(true);
+    setActionError("");
+    try {
+      await onCreate(trimmed);
+      setName("");
+    } catch (error) {
+      setActionError(errorMessage(error));
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -987,8 +1000,13 @@ function LiveBatchControls({
       <div className="min-w-0">
         <h2 className="text-sm font-semibold">Live monitoring batches</h2>
         <p className="mt-1 text-xs text-foreground/75">
-          Live batches are separate from simulation. The newest batch includes all saved sensor history; earlier batches use their start and end times.
+          Live batches are shared across users. Sensor readings are associated with the active batch when received.
         </p>
+        {batchError || actionError ? (
+          <p role="alert" className="mt-2 text-sm text-destructive">
+            {actionError || batchError}
+          </p>
+        ) : null}
         <div className="mt-2 flex max-w-sm items-end gap-2">
           <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium text-foreground">
             Display live batch
@@ -1005,20 +1023,36 @@ function LiveBatchControls({
               ))}
             </select>
           </label>
-          <Button
+          {canDeleteBatch ? <Button
             type="button"
             variant="outline"
             className="h-9 gap-2 border-red-500/30 text-red-600 hover:bg-red-500/10 hover:text-red-700 dark:text-red-400"
-            disabled={!selectedBatchId}
+            disabled={!selectedBatchId || saving}
             onClick={() => {
               const selected = batches.find((batch) => batch.id === selectedBatchId);
-              if (!selected || !window.confirm(`Delete live batch "${selected.name}"?`)) return;
-              onDelete(selected.id);
+              if (!selected) return;
+              confirm({
+                title: "Delete live batch?",
+                description: `Delete "${selected.name}"? This removes the shared batch record. Sensor readings already recorded will remain in history.`,
+                confirmLabel: "Delete batch",
+                variant: "destructive",
+                onConfirm: async () => {
+                  setSaving(true);
+                  setActionError("");
+                  try {
+                    await onDelete(selected.id);
+                  } catch (error) {
+                    setActionError(errorMessage(error));
+                  } finally {
+                    setSaving(false);
+                  }
+                },
+              });
             }}
           >
             <Trash2 className="size-4" />
             Delete batch
-          </Button>
+          </Button> : null}
         </div>
       </div>
       <form onSubmit={submit} className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end lg:self-end">
@@ -1028,12 +1062,13 @@ function LiveBatchControls({
             required
             maxLength={60}
             value={name}
+            disabled={saving}
             onChange={(event) => setName(event.target.value)}
             placeholder="e.g. Compost Batch 04"
             className="h-9 w-full min-w-0 rounded-md border bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
-        <Button type="submit" className="h-9 gap-2 whitespace-nowrap">
+        <Button type="submit" disabled={saving} className="h-9 gap-2 whitespace-nowrap">
           <Plus className="size-4" /> Start live batch
         </Button>
       </form>

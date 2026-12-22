@@ -81,19 +81,20 @@ export function AccountNotifications() {
   const actionableRequests = isSuperAdmin
     ? requests.filter(
         (request) =>
-          request.requestedById !== user?.id &&
-          !request.confirmationIds.includes(user.id),
+          Boolean(request.targetRef) &&
+          !request.requestedByCurrentUser &&
+          !request.currentUserConfirmed,
       )
     : [];
   const alertCount = unreadCount + actionableRequests.length;
 
   const confirmRequest = async (
-    targetId: string,
+    targetRef: string,
     targetName: string | null,
   ) => {
-    setConfirmingId(targetId);
+    setConfirmingId(targetRef);
     try {
-      const result = await accountsApi.confirmSuperAdminDeactivation(targetId);
+      const result = await accountsApi.confirmSuperAdminDeactivation(targetRef);
       toast.success(
         result.deactivated
           ? `${targetName ?? "Super Admin account"} deactivated.`
@@ -170,26 +171,28 @@ export function AccountNotifications() {
               ) : (
                 <div className="max-h-56 overflow-y-auto">
                   {actionableRequests.map((request) => (
-                    <div key={request.targetId} className="space-y-1 px-2 py-2">
+                    <div key={request.targetRef} className="space-y-1 px-2 py-2">
                       <p className="text-sm font-medium">
                         Deactivate {request.targetName ?? "Super Admin account"}
                         ?
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {request.confirmationIds.length} of{" "}
+                        {request.confirmationCount} of{" "}
                         {request.requiredConfirmations} confirmations recorded
                       </p>
                       <DropdownMenuItem
-                        disabled={confirmingId === request.targetId}
+                        disabled={confirmingId === request.targetRef}
                         className="justify-center text-primary"
                         onClick={() =>
-                          void confirmRequest(
-                            request.targetId,
-                            request.targetName,
-                          )
+                          request.targetRef
+                            ? void confirmRequest(
+                                request.targetRef,
+                                request.targetName,
+                              )
+                            : undefined
                         }
                       >
-                        {confirmingId === request.targetId
+                        {confirmingId === request.targetRef
                           ? "Confirming..."
                           : "Confirm deactivation"}
                       </DropdownMenuItem>

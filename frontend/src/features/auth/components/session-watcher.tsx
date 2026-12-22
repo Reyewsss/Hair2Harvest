@@ -3,11 +3,19 @@
 import { useEffect, useState } from "react";
 import { Clock, X } from "lucide-react";
 import { ApiError } from "@/lib/api";
-import { authApi } from "../auth-api";
+import { authApi, type AuthUser } from "../auth-api";
 
 const WARN_SECONDS = 5 * 60; // for very short (test) sessions, the warning comes at the halfway point
 
-export function SessionWatcher({ userId, onExpired }: { userId?: string; onExpired: (message: string) => void }) {
+export function SessionWatcher({
+  userId,
+  onExpired,
+  onUserRefresh,
+}: {
+  userId?: string;
+  onExpired: (message: string) => void;
+  onUserRefresh: (user: AuthUser) => void;
+}) {
   const [endsAt, setEndsAt] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -24,14 +32,16 @@ export function SessionWatcher({ userId, onExpired }: { userId?: string; onExpir
       const mine = ++latest;
       clearTimeout(timer);
       try {
-        const { sessionExpiresIn: left, sessionLength: length } = await authApi.me();
+        const { user, sessionExpiresIn: left, sessionLength: length } = await authApi.me();
         if (stopped || mine !== latest) return;
+        onUserRefresh(user);
         const lead = Math.min(WARN_SECONDS, Math.ceil(length / 2));
         const warn = left <= lead;
         setEndsAt(warn ? Date.now() + left * 1000 : null);
         setNow(Date.now());
-        // Next look: when the warning is due, or just after the session ends.
-        timer = setTimeout(check, Math.max(1, warn ? left + 1 : left - lead) * 1000);
+        // Refresh permissions regularly; checking on visibility handles suspended background tabs.
+        const nextCheck = Math.max(1, warn ? left + 1 : left - lead) * 1000;
+        timer = setTimeout(check, Math.min(nextCheck, 30_000));
       } catch (error) {
         if (stopped || mine !== latest) return;
         if (error instanceof ApiError && error.status === 401) onExpired(error.message);
@@ -50,7 +60,7 @@ export function SessionWatcher({ userId, onExpired }: { userId?: string; onExpir
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [userId, onExpired]);
+  }, [userId, onExpired, onUserRefresh]);
 
   useEffect(() => {
     if (!endsAt) return;

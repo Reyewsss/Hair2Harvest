@@ -114,7 +114,7 @@ export function AccountForm({
       // The ID is optional. If it fails the account still exists, so say so and carry on.
       if (idFile) {
         try {
-          account = await accountsApi.uploadId(account.id, idFile);
+          account = await accountsApi.uploadId(account.accountRef, idFile);
         } catch (err) {
           toast.error(
             `Account created, but the ID upload failed: ${errorMessage(err)}`,

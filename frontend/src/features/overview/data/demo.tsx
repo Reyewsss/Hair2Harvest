@@ -159,7 +159,7 @@ function DashboardRoute() {
               />
               <Route path="accounts/deleted" element={<DeletedAccountsPage />} />
               <Route
-                path="accounts/:accountId"
+                path="accounts/:accountRef"
                 element={<AccountDetailsRoute />}
               />
               <Route path="security" element={<SecurityContent />} />
@@ -252,8 +252,8 @@ function DashboardRoute() {
 }
 
 function AccountDetailsRoute() {
-  const { accountId = "" } = useParams();
-  return <AccountDetailsPage key={accountId} accountId={accountId} />;
+  const { accountRef = "" } = useParams();
+  return <AccountDetailsPage key={accountRef} accountRef={accountRef} />;
 }
 
 function InventoryTabRoute() {

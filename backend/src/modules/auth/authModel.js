@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
+import { randomUUID } from "node:crypto";
 import { PERMISSIONS, ROLES, permissionsForRole } from "./utils/permissions.js";
 
 const otpSchema = new mongoose.Schema(
@@ -20,6 +21,7 @@ const failedLoginSchema = new mongoose.Schema(
 
 const userSchema = new mongoose.Schema(
   {
+    accountRef: { type: String, default: randomUUID, unique: true, sparse: true },
     firstName: { type: String, required: true, trim: true, maxlength: 50 },
     lastName: { type: String, required: true, trim: true, maxlength: 50 },
     // Derived: kept so existing readers (audit logs, populate, etc.) keep working.
@@ -111,3 +113,16 @@ userSchema.methods.toSafeJSON = function () {
 };
 
 export const User = mongoose.models.User || mongoose.model("User", userSchema);
+
+export const toAccountApiJSON = async (user, currentUserId) => {
+  if (!user.accountRef) {
+    user.accountRef = randomUUID();
+    await user.save();
+  }
+  const { id: _internalId, ...account } = user.toSafeJSON();
+  return {
+    ...account,
+    accountRef: user.accountRef,
+    isCurrentUser: String(user._id) === String(currentUserId),
+  };
+};

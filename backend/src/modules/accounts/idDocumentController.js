@@ -1,7 +1,6 @@
-import mongoose from "mongoose";
 import multer from "multer";
 import path from "node:path";
-import { User } from "../auth/authModel.js";
+import { User, toAccountApiJSON } from "../auth/authModel.js";
 import { recordAudit } from "../audit/auditController.js";
 import { contentMatches } from "../../utils/fileCheck.js";
 import { deleteConsentDocument, openConsentDocument, saveStoredFile } from "../suppliers/uploadConfig.js";
@@ -31,11 +30,11 @@ export const handleIdUpload = (req, res, next) =>
   });
 
 const findUser = async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) {
+  if (!req.params.accountRef) {
     res.status(404).json({ message: "Account not found." });
     return null;
   }
-  const user = await User.findById(req.params.id);
+  const user = await User.findOne({ accountRef: req.params.accountRef });
   if (!user) {
     res.status(404).json({ message: "Account not found." });
     return null;
@@ -61,7 +60,7 @@ export const setIdDocument = async (req, res) => {
     itemId: user._id.toString(),
     remarks: previous ? "ID document replaced" : "ID document uploaded",
   });
-  res.json({ account: user.toSafeJSON() });
+  res.json({ account: await toAccountApiJSON(user, req.user._id) });
 };
 
 export const getIdDocument = async (req, res) => {
@@ -98,5 +97,5 @@ export const removeIdDocument = async (req, res) => {
     itemId: user._id.toString(),
     remarks: "ID document removed",
   });
-  res.json({ account: user.toSafeJSON() });
+  res.json({ account: await toAccountApiJSON(user, req.user._id) });
 };

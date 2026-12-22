@@ -50,6 +50,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     if (message !== NEVER_SIGNED_IN) setSessionExpired(true);
   }, []);
+  const refreshUser = useCallback((refreshed: AuthUser) => {
+    setUser((current) => current?.id === refreshed.id ? refreshed : current);
+  }, []);
 
   // Restore the session from the cookie.
   useEffect(() => {
@@ -171,7 +174,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={value}>
       {children}
-      <SessionWatcher userId={user?.id} onExpired={endSession} />
+      <SessionWatcher
+        userId={user?.id}
+        onExpired={endSession}
+        onUserRefresh={refreshUser}
+      />
     </AuthContext.Provider>
   );
 }

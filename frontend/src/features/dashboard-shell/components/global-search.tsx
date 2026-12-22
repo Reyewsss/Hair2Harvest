@@ -284,7 +284,7 @@ function SearchResults({
     const accountResults: Result[] = rank(accounts, (a) =>
       score(query, a.name, `${a.email} ${a.role}`),
     ).map((a) => ({
-      id: `account:${a.id}`,
+      id: `account:${a.accountRef}`,
       group: "Accounts",
       icon: UserRound,
       title: a.name,

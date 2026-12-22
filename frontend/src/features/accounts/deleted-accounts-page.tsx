@@ -59,11 +59,11 @@ export function DeletedAccountsPage({
   }, [load]);
 
   const restore = async (account: Account) => {
-    setPending((current) => ({ ...current, [account.id]: true }));
+    setPending((current) => ({ ...current, [account.accountRef]: true }));
     try {
-      await accountsApi.restore(account.id);
+      await accountsApi.restore(account.accountRef);
       setAccounts((current) =>
-        current.filter((item) => item.id !== account.id),
+        current.filter((item) => item.accountRef !== account.accountRef),
       );
       notifyAccountsChanged();
       showResult({
@@ -78,7 +78,7 @@ export function DeletedAccountsPage({
         message: errorMessage(error),
       });
     } finally {
-      setPending((current) => ({ ...current, [account.id]: false }));
+      setPending((current) => ({ ...current, [account.accountRef]: false }));
     }
   };
 
@@ -134,7 +134,7 @@ export function DeletedAccountsPage({
               accounts.map((account) => {
                 const remaining = daysRemaining(account.deletedAt);
                 return (
-                  <TableRow key={account.id}>
+                  <TableRow key={account.accountRef}>
                     <TableCell>
                       <p className="font-medium">{account.name}</p>
                       <p className="text-xs text-muted-foreground">
@@ -154,8 +154,8 @@ export function DeletedAccountsPage({
                         title="Restore account"
                         tone="success"
                         iconOnly
-                        loading={pending[account.id]}
-                        disabled={pending[account.id] || remaining === 0}
+                        loading={pending[account.accountRef]}
+                        disabled={pending[account.accountRef] || remaining === 0}
                         onClick={() => restore(account)}
                       />
                     </TableCell>

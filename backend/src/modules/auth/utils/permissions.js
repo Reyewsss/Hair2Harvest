@@ -40,6 +40,7 @@ export const PERMISSIONS = [
   "monitoring:control",
   "monitoring:machine-control",
   "monitoring:compost-control",
+  "monitoring:compost-batch-delete",
 ];
 
 export const PERMISSION_GROUPS = {
@@ -74,6 +75,7 @@ export const PERMISSION_GROUPS = {
   "monitoring:control": [
     "monitoring:machine-control",
     "monitoring:compost-control",
+    "monitoring:compost-batch-delete",
   ],
 };
 

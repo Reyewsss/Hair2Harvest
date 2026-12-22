@@ -41,15 +41,15 @@ router.get("/", requirePermission("accounts:view"), h(listAccounts));
 router.get("/deactivation-requests", requirePermission("accounts:status"), h(listSuperAdminDeactivationRequests));
 router.post("/", requirePermission("accounts:create"), h(createAccount));
 router.get("/deleted", requirePermission("accounts:view"), h(listDeletedAccounts));
-router.post("/:id/deactivation-request", requirePermission("accounts:status"), h(requestSuperAdminDeactivation));
-router.post("/:id/deactivation-confirmation", requirePermission("accounts:status"), h(confirmSuperAdminDeactivation));
-router.post("/:id/restore", requirePermission("accounts:restore"), h(restoreAccount));
-router.post("/:id/delete-otp", requirePermission("accounts:delete"), h(sendAccountDeletionOtp));
-router.patch("/:id", requireAccountUpdate, h(updateAccount));
-router.delete("/:id", requirePermission("accounts:delete"), h(deleteAccount));
+router.post("/:accountRef/deactivation-request", requirePermission("accounts:status"), h(requestSuperAdminDeactivation));
+router.post("/:accountRef/deactivation-confirmation", requirePermission("accounts:status"), h(confirmSuperAdminDeactivation));
+router.post("/:accountRef/restore", requirePermission("accounts:restore"), h(restoreAccount));
+router.post("/:accountRef/delete-otp", requirePermission("accounts:delete"), h(sendAccountDeletionOtp));
+router.patch("/:accountRef", requireAccountUpdate, h(updateAccount));
+router.delete("/:accountRef", requirePermission("accounts:delete"), h(deleteAccount));
 // Optional staff ID file (private; requires the dedicated document permission).
-router.post("/:id/id-document", requirePermission("accounts:documents"), handleIdUpload, h(setIdDocument));
-router.get("/:id/id-document", requirePermission("accounts:documents"), h(getIdDocument));
-router.delete("/:id/id-document", requirePermission("accounts:documents"), h(removeIdDocument));
+router.post("/:accountRef/id-document", requirePermission("accounts:documents"), handleIdUpload, h(setIdDocument));
+router.get("/:accountRef/id-document", requirePermission("accounts:documents"), h(getIdDocument));
+router.delete("/:accountRef/id-document", requirePermission("accounts:documents"), h(removeIdDocument));
 
 export default router;

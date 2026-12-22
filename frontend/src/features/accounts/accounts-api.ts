@@ -2,7 +2,8 @@ import { API_BASE, api } from "@/lib/api";
 import type { Permission, Role } from "@/features/auth/permissions";
 
 export interface Account {
-  id: string;
+  accountRef: string;
+  isCurrentUser: boolean;
   firstName: string;
   lastName: string;
   name: string;
@@ -30,51 +31,54 @@ export interface NewAccount {
 }
 
 export interface SuperAdminDeactivationRequest {
-  targetId: string;
+  targetRef: string | null;
   targetName: string | null;
-  requestedById: string;
-  confirmationIds: string[];
+  requestedByCurrentUser: boolean;
+  currentUserConfirmed: boolean;
+  confirmationCount: number;
   requiredConfirmations: number;
 }
+
+const accountPath = (accountRef: string) => encodeURIComponent(accountRef);
 
 // All of these are administrator-only on the server.
 export const accountsApi = {
   list: () => api<{ accounts: Account[] }>("/accounts").then((r) => r.accounts),
   listDeleted: () => api<{ accounts: Account[] }>("/accounts/deleted").then((r) => r.accounts),
-  restore: (id: string) =>
-    api<{ account: Account }>(`/accounts/${id}/restore`, { method: "POST", body: {} }).then((r) => r.account),
+  restore: (accountRef: string) =>
+    api<{ account: Account }>(`/accounts/${accountPath(accountRef)}/restore`, { method: "POST", body: {} }).then((r) => r.account),
   listDeactivationRequests: () =>
     api<{ requests: SuperAdminDeactivationRequest[] }>("/accounts/deactivation-requests").then((r) => r.requests),
-  requestSuperAdminDeactivation: (id: string) =>
-    api<{ request: SuperAdminDeactivationRequest }>(`/accounts/${id}/deactivation-request`, { method: "POST" }).then((r) => r.request),
-  confirmSuperAdminDeactivation: (id: string) =>
+  requestSuperAdminDeactivation: (accountRef: string) =>
+    api<{ request: SuperAdminDeactivationRequest }>(`/accounts/${accountPath(accountRef)}/deactivation-request`, { method: "POST" }).then((r) => r.request),
+  confirmSuperAdminDeactivation: (accountRef: string) =>
     api<{ request?: SuperAdminDeactivationRequest; account?: Account; deactivated: boolean }>(
-      `/accounts/${id}/deactivation-confirmation`,
+      `/accounts/${accountPath(accountRef)}/deactivation-confirmation`,
       { method: "POST" },
     ),
   create: (input: NewAccount) =>
     api<{ account: Account }>("/accounts", { body: input }).then((r) => r.account),
   update: (
-    id: string,
+    accountRef: string,
     patch: Partial<Pick<Account, "firstName" | "lastName" | "name" | "isActive" | "phone" | "permissions">> & {
       password?: string;
     },
   ) =>
-    api<{ account: Account }>(`/accounts/${id}`, { method: "PATCH", body: patch }).then(
+    api<{ account: Account }>(`/accounts/${accountPath(accountRef)}`, { method: "PATCH", body: patch }).then(
       (r) => r.account,
     ),
   /** Uploads (or replaces) the optional staff ID: PDF, JPG or PNG, 5 MB max. */
-  uploadId: async (id: string, file: File) => {
+  uploadId: async (accountRef: string, file: File) => {
     const body = new FormData();
     body.append("idDocument", file);
-    const data = await api<{ account: Account }>(`/accounts/${id}/id-document`, { method: "POST", body });
+    const data = await api<{ account: Account }>(`/accounts/${accountPath(accountRef)}/id-document`, { method: "POST", body });
     return data.account;
   },
-  removeId: (id: string) =>
-    api<{ account: Account }>(`/accounts/${id}/id-document`, { method: "DELETE" }).then((r) => r.account),
-  idUrl: (id: string) => `${API_BASE}/accounts/${id}/id-document`,
-  requestDeleteOtp: (id: string) =>
-    api<{ message: string }>(`/accounts/${id}/delete-otp`, { method: "POST" }),
-  remove: (id: string, otp: string) =>
-    api<{ message: string; account: Account }>(`/accounts/${id}`, { method: "DELETE", body: { otp } }),
+  removeId: (accountRef: string) =>
+    api<{ account: Account }>(`/accounts/${accountPath(accountRef)}/id-document`, { method: "DELETE" }).then((r) => r.account),
+  idUrl: (accountRef: string) => `${API_BASE}/accounts/${accountPath(accountRef)}/id-document`,
+  requestDeleteOtp: (accountRef: string) =>
+    api<{ message: string }>(`/accounts/${accountPath(accountRef)}/delete-otp`, { method: "POST" }),
+  remove: (accountRef: string, otp: string) =>
+    api<{ message: string; account: Account }>(`/accounts/${accountPath(accountRef)}`, { method: "DELETE", body: { otp } }),
 };

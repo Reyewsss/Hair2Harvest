@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import express from "express";
+import mongoose from "mongoose";
+import { requirePermission } from "../auth/middleware/authorize.js";
 import { verifyToken } from "../auth/middleware/verifyToken.js";
-import { AmmoniaReading, Device, SensorReading } from "./sensorModels.js";
+import { AmmoniaReading, CompostBatch, Device, SensorReading } from "./sensorModels.js";
 
 const router = express.Router();
 const REQUIRED_FIELDS = ["temperature", "moisture", "ec", "ph", "nitrogen", "phosphorus", "potassium"];
@@ -82,10 +84,16 @@ router.post("/sensor-data", handle(async (req, res) => {
 
   const { deviceId, reading, ammonia } = validateReading(req.body);
   const timestamp = new Date();
-  await SensorReading.create({ deviceId, ...reading, timestamp });
+  const activeBatch = await CompostBatch.findOne({ active: true })
+    .sort({ startedAt: -1 })
+    .select("_id")
+    .lean()
+    .exec();
+  const compostBatchId = activeBatch?._id ?? null;
+  await SensorReading.create({ deviceId, ...reading, timestamp, compostBatchId });
   let ammoniaStored = false;
   if (ammonia !== null) {
-    await AmmoniaReading.create({ deviceId, ammonia, timestamp });
+    await AmmoniaReading.create({ deviceId, ammonia, timestamp, compostBatchId });
     ammoniaStored = true;
   }
   await Device.findOneAndUpdate(
@@ -108,6 +116,79 @@ router.post("/sensor-data", handle(async (req, res) => {
     data: { deviceId, timestamp: timestamp.toISOString(), ammoniaStored, duplicate: false },
   });
 }));
+
+router.get(
+  "/live-compost-batches",
+  verifyToken,
+  requirePermission("monitoring:compost-view"),
+  handle(async (_req, res) => {
+    const batches = await CompostBatch.find()
+      .sort({ startedAt: -1 })
+      .lean()
+      .exec();
+    const activeBatch = batches.find((batch) => batch.active);
+    return res.json({
+      success: true,
+      data: batches.map(({ _id, ...batch }) => ({ ...batch, id: String(_id) })),
+      activeBatchId: activeBatch ? String(activeBatch._id) : null,
+    });
+  }),
+);
+
+router.post(
+  "/live-compost-batches",
+  verifyToken,
+  requirePermission("monitoring:compost-control"),
+  handle(async (req, res) => {
+    const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+    if (!name || name.length > 60) {
+      return res.status(400).json({ success: false, message: "Batch name must be between 1 and 60 characters." });
+    }
+    const startedAt = new Date();
+    await CompostBatch.updateMany(
+      { active: true },
+      { $set: { active: false, endedAt: startedAt } },
+    ).exec();
+    let batch;
+    try {
+      batch = await CompostBatch.create({
+        name,
+        startedAt,
+        endedAt: null,
+        active: true,
+        createdBy: req.user._id,
+      });
+    } catch (error) {
+      if (error?.code === 11000) {
+        return res.status(409).json({ success: false, message: "Another live batch was started at the same time. Refresh and try again." });
+      }
+      throw error;
+    }
+    return res.status(201).json({
+      success: true,
+      data: {
+        id: batch.id,
+        name: batch.name,
+        startedAt: batch.startedAt.toISOString(),
+        endedAt: null,
+      },
+    });
+  }),
+);
+
+router.delete(
+  "/live-compost-batches/:id",
+  verifyToken,
+  requirePermission("monitoring:compost-batch-delete"),
+  handle(async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ success: false, message: "Live batch not found." });
+    }
+    const batch = await CompostBatch.findByIdAndDelete(req.params.id).exec();
+    if (!batch) return res.status(404).json({ success: false, message: "Live batch not found." });
+    return res.json({ success: true, message: "Live batch deleted." });
+  }),
+);
 
 router.get("/sensor-data/latest", verifyToken, handle(async (_req, res) => {
   const deviceId = process.env.DEVICE_ID || "ESP32-001";
@@ -160,6 +241,15 @@ router.get("/sensor-data/history", verifyToken, handle(async (req, res) => {
     upperBounds.push(endExclusive);
   }
   if (endAt) upperBounds.push(endAt);
+  if (req.query.batchId !== undefined) {
+    if (typeof req.query.batchId !== "string" || !mongoose.isValidObjectId(req.query.batchId)) {
+      throw Object.assign(new Error("batchId is invalid."), { status: 400 });
+    }
+    const batch = await CompostBatch.findById(req.query.batchId).lean().exec();
+    if (!batch) throw Object.assign(new Error("Live batch not found."), { status: 404 });
+    lowerBounds.push(batch.startedAt);
+    upperBounds.push(batch.endedAt ?? new Date());
+  }
   if (lowerBounds.length || upperBounds.length) {
     filter.timestamp = {};
     if (lowerBounds.length) {

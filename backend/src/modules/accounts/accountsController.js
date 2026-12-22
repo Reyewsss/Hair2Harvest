@@ -1,5 +1,4 @@
-import mongoose from "mongoose";
-import { User } from "../auth/authModel.js";
+import { User, toAccountApiJSON } from "../auth/authModel.js";
 import {
   ADMIN_ROLES,
   PERMISSION_GROUPS,
@@ -75,41 +74,63 @@ const belowMinimumSuperAdmins = async (res) => {
 };
 
 const idString = (id) => String(id?._id ?? id);
-const serializeDeactivationRequest = (request) => ({
-  targetId: idString(request.targetId),
-  targetName: request.targetId?.name ?? null,
-  requestedById: idString(request.requestedBy),
-  confirmationIds: (request.confirmations ?? []).map(idString),
-  requiredConfirmations: securitySettings().superAdminDeactivationApprovals,
-});
+const serializeDeactivationRequest = async (request, currentUserId) => {
+  const target = request.targetId?.name
+    ? request.targetId
+    : await User.findById(request.targetId);
+  const targetAccount = target
+    ? await toAccountApiJSON(target, currentUserId)
+    : null;
+  return {
+    targetRef: targetAccount?.accountRef ?? null,
+    targetName: target?.name ?? null,
+    requestedByCurrentUser: idString(request.requestedBy) === idString(currentUserId),
+    currentUserConfirmed: (request.confirmations ?? []).some(
+      (id) => idString(id) === idString(currentUserId),
+    ),
+    confirmationCount: (request.confirmations ?? []).length,
+    requiredConfirmations: securitySettings().superAdminDeactivationApprovals,
+  };
+};
 
 const findTarget = async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) {
+  if (!req.params.accountRef) {
     res.status(404).json({ message: "Account not found." });
     return null;
   }
-  const user = await User.findOne({ _id: req.params.id, deletedAt: null }).select("+deletionOtp");
+  const user = await User.findOne({ accountRef: req.params.accountRef, deletedAt: null }).select("+deletionOtp");
   if (!user) res.status(404).json({ message: "Account not found." });
   return user;
 };
 
-export const listAccounts = async (_req, res) => {
+export const listAccounts = async (req, res) => {
   const users = await User.find({ deletedAt: null }).select("+avatar").sort({ createdAt: -1 });
-  res.json({ accounts: users.map((u) => ({ ...u.toSafeJSON(), avatar: u.avatar ?? null })) });
+  const accounts = await Promise.all(users.map(async (user) => ({
+    ...(await toAccountApiJSON(user, req.user._id)),
+    avatar: user.avatar ?? null,
+  })));
+  res.json({ accounts });
 };
 
-export const listDeletedAccounts = async (_req, res) => {
+export const listDeletedAccounts = async (req, res) => {
   const users = await User.find({ deletedAt: { $ne: null } })
     .select("+avatar")
     .sort({ deletedAt: -1 });
-  res.json({ accounts: users.map((u) => ({ ...u.toSafeJSON(), avatar: u.avatar ?? null })) });
+  const accounts = await Promise.all(users.map(async (user) => ({
+    ...(await toAccountApiJSON(user, req.user._id)),
+    avatar: user.avatar ?? null,
+  })));
+  res.json({ accounts });
 };
 
-export const listSuperAdminDeactivationRequests = async (_req, res) => {
+export const listSuperAdminDeactivationRequests = async (req, res) => {
   const requests = await SuperAdminDeactivationRequest.find()
-    .populate("targetId", "name")
-    .lean();
-  res.json({ requests: requests.map(serializeDeactivationRequest) });
+    .populate("targetId", "name accountRef");
+  res.json({
+    requests: await Promise.all(
+      requests.map((request) => serializeDeactivationRequest(request, req.user._id)),
+    ),
+  });
 };
 
 export const requestSuperAdminDeactivation = async (req, res) => {
@@ -124,7 +145,11 @@ export const requestSuperAdminDeactivation = async (req, res) => {
   }
 
   const existing = await SuperAdminDeactivationRequest.findOne({ targetId: target._id });
-  if (existing) return res.json({ request: serializeDeactivationRequest(existing) });
+  if (existing) {
+    return res.json({
+      request: await serializeDeactivationRequest(existing, req.user._id),
+    });
+  }
 
   const required = securitySettings().superAdminDeactivationApprovals;
   const eligible = await User.countDocuments({
@@ -144,12 +169,16 @@ export const requestSuperAdminDeactivation = async (req, res) => {
       requestedBy: req.user._id,
       confirmations: [],
     });
-    return res.status(201).json({ request: serializeDeactivationRequest(request) });
+    return res.status(201).json({
+      request: await serializeDeactivationRequest(request, req.user._id),
+    });
   } catch (error) {
     if (error.code !== 11000) throw error;
     const request = await SuperAdminDeactivationRequest.findOne({ targetId: target._id });
     if (!request) throw error;
-    return res.json({ request: serializeDeactivationRequest(request) });
+    return res.json({
+      request: await serializeDeactivationRequest(request, req.user._id),
+    });
   }
 };
 
@@ -202,7 +231,11 @@ export const confirmSuperAdminDeactivation = async (req, res) => {
   });
   const required = securitySettings().superAdminDeactivationApprovals;
   if (activeConfirmations < required) {
-    return res.json({ request: serializeDeactivationRequest(request), deactivated: false, alreadyConfirmed });
+    return res.json({
+      request: await serializeDeactivationRequest(request, req.user._id),
+      deactivated: false,
+      alreadyConfirmed,
+    });
   }
   if (await belowMinimumSuperAdmins(res)) return;
 
@@ -215,7 +248,10 @@ export const confirmSuperAdminDeactivation = async (req, res) => {
     await SuperAdminDeactivationRequest.deleteOne({ targetId: target._id });
     const latestTarget = await User.findById(target._id);
     if (latestTarget && !latestTarget.isActive) {
-      return res.json({ account: latestTarget.toSafeJSON(), deactivated: true });
+      return res.json({
+        account: await toAccountApiJSON(latestTarget, req.user._id),
+        deactivated: true,
+      });
     }
     return res.status(409).json({ message: "The Super Admin account is no longer active." });
   }
@@ -229,7 +265,10 @@ export const confirmSuperAdminDeactivation = async (req, res) => {
     itemId: deactivated._id.toString(),
     remarks: `account deactivated after ${activeConfirmations} Super Admin confirmation${activeConfirmations === 1 ? "" : "s"}`,
   });
-  res.json({ account: deactivated.toSafeJSON(), deactivated: true });
+  res.json({
+    account: await toAccountApiJSON(deactivated, req.user._id),
+    deactivated: true,
+  });
 };
 
 export const createAccount = async (req, res) => {
@@ -276,7 +315,7 @@ export const createAccount = async (req, res) => {
     remarks: `Created ${role} account`,
   });
 
-  res.status(201).json({ account: user.toSafeJSON() });
+  res.status(201).json({ account: await toAccountApiJSON(user, req.user._id) });
 };
 
 export const updateAccount = async (req, res) => {
@@ -395,7 +434,7 @@ export const updateAccount = async (req, res) => {
     });
   }
 
-  res.json({ account: user.toSafeJSON() });
+  res.json({ account: await toAccountApiJSON(user, req.user._id) });
 };
 
 export const deleteAccount = async (req, res) => {
@@ -439,15 +478,15 @@ export const deleteAccount = async (req, res) => {
 
   res.json({
     message: `Account scheduled for permanent deletion in ${ACCOUNT_RETENTION_DAYS} days.`,
-    account: user.toSafeJSON(),
+    account: await toAccountApiJSON(user, req.user._id),
   });
 };
 
 export const restoreAccount = async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) {
+  if (!req.params.accountRef) {
     return res.status(404).json({ message: "Account not found." });
   }
-  const user = await User.findOne({ _id: req.params.id, deletedAt: { $ne: null } });
+  const user = await User.findOne({ accountRef: req.params.accountRef, deletedAt: { $ne: null } });
   if (!user) return res.status(404).json({ message: "Deleted account not found." });
   if (user.deletedAt.getTime() <= Date.now() - ACCOUNT_RETENTION_MS) {
     return res.status(410).json({ message: "The 30-day recovery period has expired." });
@@ -474,7 +513,7 @@ export const restoreAccount = async (req, res) => {
     itemId: user._id.toString(),
     remarks: "Account restored during the 30-day retention period",
   });
-  res.json({ account: user.toSafeJSON() });
+  res.json({ account: await toAccountApiJSON(user, req.user._id) });
 };
 
 export const purgeExpiredAccounts = async () => {

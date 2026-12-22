@@ -344,14 +344,14 @@ function DetailsEditor({
     try {
       let next = current;
       if (canEditProfile) {
-        next = await accountsApi.update(current.id, {
+        next = await accountsApi.update(current.accountRef, {
           firstName: firstName.trim(),
           lastName: lastName.trim(),
           phone: toFullPhone(phone),
         });
       }
       if (file && canManageDocuments) {
-        next = await accountsApi.uploadId(current.id, file);
+        next = await accountsApi.uploadId(current.accountRef, file);
       }
       setCurrent(next);
       onSaved(next);
@@ -371,7 +371,7 @@ function DetailsEditor({
     setRemoving(true);
     setError("");
     try {
-      const next = await accountsApi.removeId(current.id);
+      const next = await accountsApi.removeId(current.accountRef);
       setCurrent(next);
       onSaved(next);
       setConfirmingRemove(false);
@@ -495,11 +495,7 @@ function DetailsEditor({
               </span>
             )}
           </div>
-          <dl className="grid gap-4 rounded-lg bg-secondary/60 p-4 sm:grid-cols-3">
-            <div className="min-w-0">
-              <dt className="text-xs text-muted-foreground">Account ID</dt>
-              <dd className="mt-1 break-all font-mono text-xs">{current.id}</dd>
-            </div>
+          <dl className="grid gap-4 rounded-lg bg-secondary/60 p-4 sm:grid-cols-2">
             <div>
               <dt className="text-xs text-muted-foreground">Date added</dt>
               <dd className="mt-1 text-sm">{dateText(current.createdAt)}</dd>
@@ -515,13 +511,13 @@ function DetailsEditor({
               <div className="flex flex-col gap-2 font-normal">
                 <DocumentPreview
                   title={`ID of ${current.name}`}
-                  src={accountsApi.idUrl(current.id)}
+                  src={accountsApi.idUrl(current.accountRef)}
                 />
                 <div className="flex items-center justify-between gap-2">
                   <DocumentViewButton
                     title={`ID of ${current.name}`}
-                    src={accountsApi.idUrl(current.id)}
-                    fileName={`id-${current.id}`}
+                    src={accountsApi.idUrl(current.accountRef)}
+                    fileName={`id-${current.accountRef}`}
                     className="text-primary hover:underline"
                   >
                     View larger
@@ -655,11 +651,11 @@ function AccountPermissionsEditor({
     setSaving(true);
     setError("");
     try {
-      const updated = await accountsApi.update(account.id, {
+      const updated = await accountsApi.update(account.accountRef, {
         permissions: selectedPermissions,
       });
       onSaved(updated);
-      if (updated.id === user?.id) {
+      if (updated.isCurrentUser && user) {
         updateUser({ ...user, permissions: updated.permissions });
       }
       showResult({
@@ -837,7 +833,7 @@ function AccountStatusControl({
       .then((requests) => {
         if (active) {
           setRequest(
-            requests.find((item) => item.targetId === account.id) ?? null,
+            requests.find((item) => item.targetRef === account.accountRef) ?? null,
           );
         }
       })
@@ -852,13 +848,13 @@ function AccountStatusControl({
     return () => {
       active = false;
     };
-  }, [account.id, account.isActive, account.role, canManageStatus]);
+  }, [account.accountRef, account.isActive, account.role, canManageStatus]);
 
   const toggle = async () => {
-    if (pending || user?.id === account.id) return;
+    if (pending || account.isCurrentUser) return;
     setPending(true);
     try {
-      const updated = await accountsApi.update(account.id, {
+      const updated = await accountsApi.update(account.accountRef, {
         isActive: !account.isActive,
       });
       onSaved(updated);
@@ -894,7 +890,7 @@ function AccountStatusControl({
             accountName={account.name}
             onRequest={async () => {
               const next = await accountsApi.requestSuperAdminDeactivation(
-                account.id,
+                account.accountRef,
               );
               setRequest(next);
             }}
@@ -908,7 +904,7 @@ function AccountStatusControl({
       setPending(true);
       try {
         const result = await accountsApi.confirmSuperAdminDeactivation(
-          account.id,
+          account.accountRef,
         );
         if (result.deactivated && result.account) {
           onSaved(result.account);
@@ -938,13 +934,11 @@ function AccountStatusControl({
     })();
   };
 
-  const alreadyConfirmed = Boolean(
-    user && request?.confirmationIds.includes(user.id),
-  );
-  const isRequester = user?.id === request?.requestedById;
+  const alreadyConfirmed = Boolean(request?.currentUserConfirmed);
+  const isRequester = Boolean(request?.requestedByCurrentUser);
   const disabled =
     pending ||
-    user?.id === account.id ||
+    account.isCurrentUser ||
     (account.role === "superadmin" &&
       account.isActive &&
       Boolean(request) &&
@@ -1042,7 +1036,9 @@ export function AccountManagementContent({
       setAccounts(nextAccounts);
       setDeactivationRequests(
         Object.fromEntries(
-          requests.map((request) => [request.targetId, request]),
+          requests
+            .filter((request) => request.targetRef)
+            .map((request) => [request.targetRef!, request]),
         ),
       );
     } catch (err) {
@@ -1061,7 +1057,9 @@ export function AccountManagementContent({
 
   const replace = (updated: Account) =>
     setAccounts((list) =>
-      list.map((a) => (a.id === updated.id ? { ...a, ...updated } : a)),
+      list.map((a) =>
+        a.accountRef === updated.accountRef ? { ...a, ...updated } : a,
+      ),
     );
 
   type Outcome = {
@@ -1070,7 +1068,7 @@ export function AccountManagementContent({
     message: string;
   };
 
-  // account id -> the action running on it; drives the per-row spinner
+  // account reference -> the action running on it; drives the per-row spinner
   const [pending, setPending] = useState<Record<string, string>>({});
   const track = async (id: string, name: string, fn: () => Promise<void>) => {
     setPending((m) => ({ ...m, [id]: name }));
@@ -1096,13 +1094,14 @@ export function AccountManagementContent({
     }
   };
 
-  const editDetails = (a: Account) => navigate(`/accounts/${encodeURIComponent(a.id)}`);
+  const editDetails = (a: Account) =>
+    navigate(`/accounts/${encodeURIComponent(a.accountRef)}`);
 
   const toggleActive = (a: Account) =>
-    track(a.id, "toggle", () =>
+    track(a.accountRef, "toggle", () =>
       run(
         async () =>
-          replace(await accountsApi.update(a.id, { isActive: !a.isActive })),
+          replace(await accountsApi.update(a.accountRef, { isActive: !a.isActive })),
         {
           type: "updated",
           title: a.isActive ? "Account deactivated" : "Account reactivated",
@@ -1121,13 +1120,13 @@ export function AccountManagementContent({
         <SuperAdminDeactivationDialog
           accountName={a.name}
           onRequest={() =>
-            track(a.id, "deactivation", async () => {
+            track(a.accountRef, "deactivation", async () => {
               const request = await accountsApi.requestSuperAdminDeactivation(
-                a.id,
+                a.accountRef,
               );
               setDeactivationRequests((current) => ({
                 ...current,
-                [a.id]: request,
+                [a.accountRef]: request,
               }));
             })
           }
@@ -1136,13 +1135,13 @@ export function AccountManagementContent({
     });
 
   const confirmDeactivation = (a: Account) =>
-    track(a.id, "deactivation", async () => {
+    track(a.accountRef, "deactivation", async () => {
       try {
-        const result = await accountsApi.confirmSuperAdminDeactivation(a.id);
+        const result = await accountsApi.confirmSuperAdminDeactivation(a.accountRef);
         if (result.deactivated && result.account) {
           replace(result.account);
           setDeactivationRequests((current) => {
-            const { [a.id]: _done, ...rest } = current;
+            const { [a.accountRef]: _done, ...rest } = current;
             return rest;
           });
           showResult({
@@ -1153,7 +1152,7 @@ export function AccountManagementContent({
         } else if (result.request) {
           setDeactivationRequests((current) => ({
             ...current,
-            [a.id]: result.request!,
+            [a.accountRef]: result.request!,
           }));
           showResult({
             type: "updated",
@@ -1177,13 +1176,15 @@ export function AccountManagementContent({
       content: (
         <DeleteAccountDialog
           // Keyed so text typed for one account never carries over to another.
-          key={a.id}
+          key={a.accountRef}
           account={a}
-          onRequestOtp={() => accountsApi.requestDeleteOtp(a.id)}
+          onRequestOtp={() => accountsApi.requestDeleteOtp(a.accountRef)}
           onConfirm={(otp) =>
-            track(a.id, "delete", async () => {
-              await accountsApi.remove(a.id, otp);
-              setAccounts((list) => list.filter((x) => x.id !== a.id));
+            track(a.accountRef, "delete", async () => {
+              await accountsApi.remove(a.accountRef, otp);
+              setAccounts((list) =>
+                list.filter((x) => x.accountRef !== a.accountRef),
+              );
               notifyAccountsChanged();
               showResult({
                 type: "deleted",
@@ -1243,7 +1244,7 @@ export function AccountManagementContent({
       <div className="min-w-0 space-y-1">
         <p className="truncate font-medium">
           {a.name}
-          {a.id === me?.id ? (
+          {a.isCurrentUser ? (
             <span className="ml-2 text-xs font-normal text-muted-foreground">
               (you)
             </span>
@@ -1283,7 +1284,7 @@ export function AccountManagementContent({
   };
 
   const actions = (a: Account, wrap = false) =>
-    a.role === "superadmin" && me?.role !== "superadmin" && a.id !== me?.id ? (
+    a.role === "superadmin" && me?.role !== "superadmin" && !a.isCurrentUser ? (
       <span className="text-xs text-muted-foreground">Restricted</span>
     ) : (
       <div
@@ -1297,7 +1298,7 @@ export function AccountManagementContent({
             type="button"
             title="See details"
             aria-label={`See details for ${a.name}`}
-            disabled={Boolean(pending[a.id])}
+            disabled={Boolean(pending[a.accountRef])}
             onClick={() => editDetails(a)}
             className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
           >
@@ -1309,14 +1310,14 @@ export function AccountManagementContent({
             type="button"
             title="Update"
             aria-label={`Update ${a.name}`}
-            disabled={Boolean(pending[a.id])}
+            disabled={Boolean(pending[a.accountRef])}
             onClick={() => editDetails(a)}
             className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
           >
             <Pencil className="size-4 text-amber-600 dark:text-amber-400" />
           </button>
         ) : null}
-        {a.id !== me?.id &&
+        {!a.isCurrentUser &&
         me &&
         can(me, "accounts:status") ? (
           <ActionButton
@@ -1331,15 +1332,15 @@ export function AccountManagementContent({
               if (a.role !== "superadmin" || !a.isActive) {
                 return a.isActive ? "Deactivate" : "Activate";
               }
-              const request = deactivationRequests[a.id];
+              const request = deactivationRequests[a.accountRef];
               if (!request) return "Deactivate";
-              const count = request.confirmationIds.length;
+              const count = request.confirmationCount;
               const progress = `${count}/${request.requiredConfirmations}`;
               if (
                 me.role === "superadmin" &&
-                me.id !== request.requestedById
+                !request.requestedByCurrentUser
               ) {
-                return request.confirmationIds.includes(me.id)
+                return request.currentUserConfirmed
                   ? `Confirmed ${progress}`
                   : `Confirm ${progress}`;
               }
@@ -1348,33 +1349,31 @@ export function AccountManagementContent({
             tone={a.isActive ? "muted" : "success"}
             iconOnly
             loading={
-              pending[a.id] ===
+              pending[a.accountRef] ===
               (a.role === "superadmin" && a.isActive
                 ? "deactivation"
                 : "toggle")
             }
             disabled={
-              Boolean(pending[a.id]) ||
+              Boolean(pending[a.accountRef]) ||
               (a.role === "superadmin" &&
                 a.isActive &&
-                Boolean(deactivationRequests[a.id]) &&
+                Boolean(deactivationRequests[a.accountRef]) &&
                 (me.role !== "superadmin" ||
-                  me.id === deactivationRequests[a.id].requestedById ||
-                  deactivationRequests[a.id].confirmationIds.includes(
-                    me.id,
-                  )))
+                  deactivationRequests[a.accountRef].requestedByCurrentUser ||
+                  deactivationRequests[a.accountRef].currentUserConfirmed))
             }
             onClick={() => {
               if (a.role !== "superadmin" || !a.isActive) {
                 void toggleActive(a);
                 return;
               }
-              if (deactivationRequests[a.id]) void confirmDeactivation(a);
+              if (deactivationRequests[a.accountRef]) void confirmDeactivation(a);
               else void requestDeactivation(a);
             }}
           />
         ) : null}
-        {a.id !== me?.id && me && can(me, "accounts:delete") ? (
+        {!a.isCurrentUser && me && can(me, "accounts:delete") ? (
           <DropdownMenu>
             <DropdownMenuTrigger
               type="button"
@@ -1387,7 +1386,7 @@ export function AccountManagementContent({
             <DropdownMenuContent align="end" className="astrix-dashboard min-w-44">
               <DropdownMenuItem
                 variant="destructive"
-                disabled={Boolean(pending[a.id])}
+                disabled={Boolean(pending[a.accountRef])}
                 onClick={() => remove(a)}
               >
                 <Trash2 />
@@ -1572,7 +1571,7 @@ export function AccountManagementContent({
                 </TableRow>
               ) : (
                 pageRows.map((a) => (
-                  <TableRow key={a.id}>
+                  <TableRow key={a.accountRef}>
                     <TableCell className="whitespace-normal">
                       {identity(a)}
                     </TableCell>
@@ -1602,7 +1601,7 @@ export function AccountManagementContent({
             </li>
           ) : (
             pageRows.map((a) => (
-              <li key={a.id} className="rounded-lg border p-3">
+              <li key={a.accountRef} className="rounded-lg border p-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">{identity(a)}</div>
                   {statusBadge(a)}
@@ -1704,7 +1703,7 @@ export function AccountManagementContent({
   );
 }
 
-export function AccountDetailsPage({ accountId }: { accountId: string }) {
+export function AccountDetailsPage({ accountRef }: { accountRef: string }) {
   const { navigate } = useDashboardNavigation();
   const [account, setAccount] = useState<Account | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1712,7 +1711,7 @@ export function AccountDetailsPage({ accountId }: { accountId: string }) {
   const load = useCallback(async () => {
     try {
       const accounts = await accountsApi.list();
-      setAccount(accounts.find((item) => item.id === accountId) ?? null);
+      setAccount(accounts.find((item) => item.accountRef === accountRef) ?? null);
     } catch (error) {
       showResult({
         type: "error",
@@ -1722,7 +1721,7 @@ export function AccountDetailsPage({ accountId }: { accountId: string }) {
     } finally {
       setLoading(false);
     }
-  }, [accountId]);
+  }, [accountRef]);
 
   useEffect(() => {
     void load();
@@ -1800,10 +1799,6 @@ export function AccountDetailsPage({ accountId }: { accountId: string }) {
       </header>
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="rounded-xl border bg-card p-4">
-          <p className="text-xs text-muted-foreground">Account ID</p>
-          <p className="mt-2 break-all font-mono text-xs">{account.id}</p>
-        </div>
-        <div className="rounded-xl border bg-card p-4">
           <p className="text-xs text-muted-foreground">Date added</p>
           <p className="mt-2 text-sm font-medium">{dateText(account.createdAt)}</p>
         </div>
@@ -1816,7 +1811,7 @@ export function AccountDetailsPage({ accountId }: { accountId: string }) {
       </div>
       <section className="w-full rounded-xl border bg-card p-4 sm:p-6">
         <DetailsEditor
-          key={account.id}
+          key={account.accountRef}
           account={account}
           onSaved={setAccount}
           onCancel={() => navigate("/accounts")}

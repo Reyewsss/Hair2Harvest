@@ -36,7 +36,8 @@ export type Permission =
   | "monitoring:compost-view"
   | "monitoring:control"
   | "monitoring:machine-control"
-  | "monitoring:compost-control";
+  | "monitoring:compost-control"
+  | "monitoring:compost-batch-delete";
 
 export type PermissionSubject = Role | { role: Role; permissions?: Permission[] };
 
@@ -128,6 +129,7 @@ export const permissionGroups: {
     children: [
       { value: "monitoring:machine-control", label: "Control machine", description: "Start, stop, and simulate machine operation." },
       { value: "monitoring:compost-control", label: "Control composting", description: "Create, update, and complete compost batches." },
+      { value: "monitoring:compost-batch-delete", label: "Delete live compost batches", description: "Delete shared live monitoring batch records." },
     ],
   },
 ];
