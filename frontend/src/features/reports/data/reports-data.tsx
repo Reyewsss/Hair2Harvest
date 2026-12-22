@@ -2,6 +2,9 @@
 
 export type ReportCategory =
   | "collection"
+  | "suppliers"
+  | "inventory"
+  | "sensors"
   | "equipment"
   | "batch"
   | "lab"
@@ -17,6 +20,21 @@ export const REPORT_CATEGORIES: {
     id: "collection",
     label: "Collection Reports",
     description: "Supplier pickups, weights, and dates.",
+  },
+  {
+    id: "suppliers",
+    label: "Supplier Reports",
+    description: "Shop registrations, status, pickup frequency, and location.",
+  },
+  {
+    id: "inventory",
+    label: "Inventory Reports",
+    description: "Raw hair received, processed, rejected, and stock on hand.",
+  },
+  {
+    id: "sensors",
+    label: "Sensor Reports",
+    description: "ESP32 compost readings: temperature, moisture, EC, pH, NPK, and ammonia.",
   },
   {
     id: "equipment",

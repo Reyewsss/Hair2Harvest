@@ -213,7 +213,7 @@ const navGroups: Record<string, NavGroupConfig> = {
     activeItem: getActiveInventoryTab,
   },
   [REPORTS_HREF]: {
-    overview: false,
+    overview: true,
     items: reportLinks,
     isSection: isReportsSection,
     activeItem: getActiveReportCategory,

@@ -1,92 +1,76 @@
 // features/reports/reports-content.tsx
-// Live reports built from real pickups and inventory (server) and the machine/compost simulator.
-import { useCallback, useEffect, useMemo, useState } from "react";
+// Live reports built from real pickups, suppliers, inventory, and ESP32 sensors (server)
+// and the machine/compost simulator for the existing equipment/batch/lab/experiment reports.
+import { useEffect, useMemo, useState } from "react";
 import { RefreshCw, Search } from "lucide-react";
 import { ActionButton } from "@/shared/ui/action-button";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/shared/ui/table";
 import { TablePager, usePaged } from "@/shared/ui/table-pager";
-import { clearApiCache, errorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { inventoryApi } from "@/features/inventory/inventory-api";
-import { pickupsApi } from "@/features/suppliers/suppliers-api";
 import { useSimulation } from "@/features/simulation/sim-store";
 import { REPORT_CATEGORIES, type ReportCategory } from "./data/reports-data";
 import { DEFAULT_REPORT_CATEGORY, isReportCategory } from "./data/reports-nav";
 import { buildReport, filterOptions, type ReportFilters } from "./report-engine";
 import { ExportMenu } from "./export-menu";
-
-const today = () => new Date().toISOString().slice(0, 10);
-const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
-
-const RANGES = [
-  { id: "7", label: "7 days", from: () => daysAgo(7), to: () => today() },
-  { id: "30", label: "30 days", from: () => daysAgo(30), to: () => today() },
-  { id: "90", label: "90 days", from: () => daysAgo(90), to: () => today() },
-  { id: "all", label: "All time", from: () => "", to: () => "" },
-] as const;
+import { RANGES, RangeFilter, daysAgo, selectClass, today, type RangeId } from "./report-range";
+import { ReportsOverview } from "./reports-overview";
+import { useReportsData, useSensorReport } from "./use-reports-data";
 
 // Which filters make sense for each report.
 const USES_SHOP: ReportCategory[] = ["collection"];
 const USES_BATCH: ReportCategory[] = ["equipment", "batch", "lab", "traceability"];
-const USES_DATES: ReportCategory[] = ["collection", "equipment", "batch", "lab", "experiment"];
+const USES_DATES: ReportCategory[] = [
+  "collection",
+  "suppliers",
+  "inventory",
+  "sensors",
+  "equipment",
+  "batch",
+  "lab",
+  "experiment",
+];
+const NEEDS_SERVER: ReportCategory[] = ["collection", "suppliers", "inventory", "sensors", "traceability"];
 
-function useServerData() {
-  const [data, setData] = useState<{ pickups: any[]; logs: any[] } | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async (force = false) => {
-    if (force) clearApiCache(); // Refresh always asks the server
-    setLoading(true);
-    setError("");
-    try {
-      const [active, past, archived, logs] = await Promise.all([
-        pickupsApi.getOldSchedule("", "active"),
-        pickupsApi.getOldSchedule("", "past"),
-        pickupsApi.getOldSchedule("", "archived"),
-        inventoryApi.listLogs(),
-      ]);
-      const seen = new Set<string>();
-      const pickups = [...active.pickups, ...past.pickups, ...archived.pickups].filter((p: any) => {
-        if (seen.has(p._id)) return false;
-        seen.add(p._id);
-        return true;
-      });
-      setData({ pickups, logs: logs ?? [] });
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  return { data, error, loading, reload: () => load(true) };
+// `category` comes from the URL (/reports/:category). A bare /reports is the overview page.
+export function ReportsContent({ category }: { category?: string }) {
+  if (!category || category === "overview") return <ReportsOverview />;
+  return <ReportDetail category={category} />;
 }
 
-const selectClass = "h-9 rounded-md border bg-background px-3 text-sm outline-none focus:ring-1 focus:ring-primary";
+// Suppliers are registered rarely, so that report starts with every shop in view.
+const defaultRange = (category: ReportCategory): { range: RangeId; from: string; to: string } =>
+  category === "suppliers"
+    ? { range: "all", from: "", to: "" }
+    : { range: "30", from: daysAgo(30), to: today() };
 
-// `category` comes from the URL (/reports/:category) and is chosen in the sidebar dropdown.
-export function ReportsContent({ category }: { category?: string }) {
+function ReportDetail({ category }: { category: string }) {
   const activeCategory: ReportCategory = isReportCategory(category) ? category : DEFAULT_REPORT_CATEGORY;
   const info = REPORT_CATEGORIES.find((c) => c.id === activeCategory);
   const sim = useSimulation();
-  const { data, error, loading, reload } = useServerData();
+  const { pickups, logs, suppliers, stock, errors, loading, loaded, reload } = useReportsData();
 
-  const [range, setRange] = useState<(typeof RANGES)[number]["id"]>("30");
-  const [filters, setFilters] = useState<ReportFilters>({ from: daysAgo(30), to: today(), shop: "", batch: "", search: "" });
+  const [range, setRange] = useState<RangeId>(() => defaultRange(activeCategory).range);
+  const [filters, setFilters] = useState<ReportFilters>(() => {
+    const initial = defaultRange(activeCategory);
+    return { from: initial.from, to: initial.to, shop: "", batch: "", search: "" };
+  });
   const patch = (p: Partial<ReportFilters>) => setFilters((f) => ({ ...f, ...p }));
+
+  const usesSensors = activeCategory === "sensors";
+  const sensors = useSensorReport(filters.from, filters.to, usesSensors);
 
   // Each report starts clean: filters from another report don't carry over.
   useEffect(() => {
-    setRange("30");
-    setFilters({ from: daysAgo(30), to: today(), shop: "", batch: "", search: "" });
+    const next = defaultRange(activeCategory);
+    setRange(next.range);
+    setFilters({ from: next.from, to: next.to, shop: "", batch: "", search: "" });
   }, [activeCategory]);
 
-  const input = useMemo(() => ({ pickups: data?.pickups ?? [], logs: data?.logs ?? [], sim }), [data, sim]);
+  const input = useMemo(
+    () => ({ pickups, logs, suppliers, sensors: sensors.readings, stock, sim }),
+    [pickups, logs, suppliers, sensors.readings, stock, sim],
+  );
   const options = useMemo(() => filterOptions(input), [input]);
   const report = useMemo(() => buildReport(activeCategory, input, filters), [activeCategory, input, filters]);
   const paged = usePaged(report.rows); // 10 rows per page
@@ -97,12 +81,33 @@ export function ReportsContent({ category }: { category?: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters, activeCategory]);
 
-  const needsServer = activeCategory === "collection" || activeCategory === "traceability";
-  const waiting = needsServer && loading && !data;
+  const needsServer = NEEDS_SERVER.includes(activeCategory);
+  const waiting = needsServer && (usesSensors ? sensors.loading && !sensors.data : loading && !loaded);
+
+  const sourceErrors = [
+    activeCategory === "collection" || activeCategory === "traceability" ? errors.pickups : "",
+    activeCategory === "traceability" ? errors.logs : "",
+    activeCategory === "suppliers" ? errors.suppliers : "",
+    activeCategory === "inventory" ? errors.logs || errors.stock : "",
+    usesSensors ? sensors.error : "",
+  ].filter(Boolean) as string[];
+
+  const busy = usesSensors ? sensors.loading : loading;
+  const refresh = () => {
+    if (usesSensors) sensors.reload();
+    else reload();
+  };
+
+  const note = usesSensors && sensors.truncated
+    ? `Showing the latest ${sensors.readings.length.toLocaleString("en-US")} of ${sensors.total.toLocaleString("en-US")} readings in this range.`
+    : report.note;
+
   const subtitle = () =>
     [
       info?.label,
-      USES_DATES.includes(activeCategory) && (filters.from || filters.to) ? `${filters.from || "start"} to ${filters.to || "today"}` : "",
+      USES_DATES.includes(activeCategory) && (filters.from || filters.to)
+        ? `${filters.from || "start"} to ${filters.to || "today"}`
+        : "",
       filters.shop,
       filters.batch,
     ]
@@ -119,7 +124,16 @@ export function ReportsContent({ category }: { category?: string }) {
         </div>
 
         <div className="flex items-center gap-2">
-          {needsServer ? <ActionButton icon={RefreshCw} label="Refresh" variant="outline" tone="muted" loading={loading} onClick={reload} /> : null}
+          {needsServer ? (
+            <ActionButton
+              icon={RefreshCw}
+              label="Refresh"
+              variant="outline"
+              tone="muted"
+              loading={busy}
+              onClick={refresh}
+            />
+          ) : null}
           <ExportMenu
             title={info?.label ?? "Report"}
             subtitle={subtitle}
@@ -145,52 +159,24 @@ export function ReportsContent({ category }: { category?: string }) {
           </div>
 
           {USES_DATES.includes(activeCategory) ? (
-            <>
-              <div className="flex rounded-lg bg-secondary p-0.5" role="group" aria-label="Date range">
-                {RANGES.map((r) => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => {
-                      setRange(r.id);
-                      patch({ from: r.from(), to: r.to() });
-                    }}
-                    className={cn(
-                      "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-                      range === r.id ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {r.label}
-                  </button>
-                ))}
-              </div>
-              <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                From
-                <input
-                  type="date"
-                  value={filters.from}
-                  max={filters.to || undefined}
-                  onChange={(e) => {
-                    setRange("all");
-                    patch({ from: e.target.value });
-                  }}
-                  className={selectClass}
-                />
-              </label>
-              <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                To
-                <input
-                  type="date"
-                  value={filters.to}
-                  min={filters.from || undefined}
-                  onChange={(e) => {
-                    setRange("all");
-                    patch({ to: e.target.value });
-                  }}
-                  className={selectClass}
-                />
-              </label>
-            </>
+            <RangeFilter
+              range={range}
+              from={filters.from}
+              to={filters.to}
+              onRangeChange={(id) => {
+                setRange(id);
+                const preset = RANGES.find((r) => r.id === id);
+                if (preset) patch({ from: preset.from(), to: preset.to() });
+              }}
+              onFromChange={(value) => {
+                setRange("all");
+                patch({ from: value });
+              }}
+              onToChange={(value) => {
+                setRange("all");
+                patch({ to: value });
+              }}
+            />
           ) : null}
 
           {USES_SHOP.includes(activeCategory) ? (
@@ -215,13 +201,13 @@ export function ReportsContent({ category }: { category?: string }) {
             </select>
           ) : null}
         </div>
-        {report.note ? <p className="text-xs text-muted-foreground">{report.note}</p> : null}
+        {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
       </div>
 
-      {error && needsServer ? (
+      {sourceErrors.length > 0 && needsServer ? (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          <span>Couldn't load the latest data: {error}</span>
-          <ActionButton icon={RefreshCw} label="Try again" tone="danger" loading={loading} onClick={reload} />
+          <span>Couldn't load the latest data: {[...new Set(sourceErrors)].join(" · ")}</span>
+          <ActionButton icon={RefreshCw} label="Try again" tone="danger" loading={busy} onClick={refresh} />
         </div>
       ) : null}
 
