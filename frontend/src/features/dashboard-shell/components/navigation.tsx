@@ -2,11 +2,10 @@ import {
   createContext,
   useContext,
   useMemo,
-  useState,
   type AnchorHTMLAttributes,
-  type MouseEvent,
   type ReactNode,
 } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 
 type DashboardNavigation = {
   pathname: string;
@@ -22,10 +21,16 @@ export function DashboardNavigationProvider({
 }: {
   children: ReactNode;
 }) {
-  const [pathname, setPathname] = useState("/");
+  const location = useLocation();
+  const routerNavigate = useNavigate();
+  const pathname =
+    location.pathname.slice("/dashboard".length).replace(/\/+$/, "") || "/";
   const value = useMemo(
-    () => ({ pathname, navigate: setPathname }),
-    [pathname],
+    () => ({
+      pathname,
+      navigate: (href: string) => routerNavigate(toDashboardPath(href)),
+    }),
+    [pathname, routerNavigate],
   );
 
   return (
@@ -33,6 +38,12 @@ export function DashboardNavigationProvider({
       {children}
     </DashboardNavigationContext.Provider>
   );
+}
+
+function toDashboardPath(href: string) {
+  if (href === "" || href === "/") return "/dashboard/overview";
+  if (href === "/dashboard" || href.startsWith("/dashboard/")) return href;
+  return `/dashboard${href.startsWith("/") ? href : `/${href}`}`;
 }
 
 export function useDashboardNavigation() {
@@ -49,28 +60,7 @@ export function useDashboardNavigation() {
 
 export function DashboardLink({
   href,
-  onClick,
   ...props
 }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
-  const { navigate } = useDashboardNavigation();
-
-  function handleClick(event: MouseEvent<HTMLAnchorElement>) {
-    onClick?.(event);
-
-    if (
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
-      return;
-    }
-
-    event.preventDefault();
-    navigate(href);
-  }
-
-  return <a href={href} onClick={handleClick} {...props} />;
+  return <Link to={toDashboardPath(href)} {...props} />;
 }

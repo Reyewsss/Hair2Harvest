@@ -353,7 +353,6 @@ export const updateAccount = async (req, res) => {
     if (JSON.stringify([...previousPermissions].sort()) !== JSON.stringify([...nextPermissions].sort())) {
       changes.push("permissions updated");
       user.permissions = nextPermissions;
-      invalidateSessions = true;
     }
   }
 

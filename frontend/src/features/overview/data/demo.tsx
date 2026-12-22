@@ -1,4 +1,5 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense } from "react";
+import { Navigate, Route, Routes, useParams } from "react-router";
 import DashboardLayout from "../../dashboard-shell/dashboard-layout";
 import {
   DashboardNavigationProvider,
@@ -100,120 +101,174 @@ function DashboardRoute() {
   const { pathname } = useDashboardNavigation();
   const { user } = useAuth();
 
-  let content: ReactNode;
-
-  if (pathname === "/") {
-    content = <DashboardContent />;
-  } else if (pathname === "/profile") {
-    content = <ProfilePage />;
-  } else if (pathname === "/accounts") {
-    content = <AccountManagementContent key={pathname} roleFilter="all" />;
-  } else if (pathname === "/accounts/superadmin") {
-    content = (
-      <AccountManagementContent key={pathname} roleFilter="superadmin" />
-    );
-  } else if (pathname === "/accounts/admin") {
-    content = <AccountManagementContent key={pathname} roleFilter="admin" />;
-  } else if (pathname === "/accounts/operator") {
-    content = <AccountManagementContent key={pathname} roleFilter="operator" />;
-  } else if (pathname === "/accounts/staff") {
-    content = <AccountManagementContent key={pathname} roleFilter="staff" />;
-  } else if (pathname === "/security") {
-    content = <SecurityContent />;
-  } else if (pathname === "/security/document") {
-    content = <SecurityDocument />;
-  } else if (pathname === "/accounts/permissions") {
-    content = <AccountManagementContent key={pathname} roleFilter="all" />;
-  } else if (pathname === "/accounts/deleted") {
-    content = <DeletedAccountsPage />;
-  } else if (pathname.startsWith("/accounts/")) {
-    content = (
-      <AccountDetailsPage
-        key={pathname}
-        accountId={decodeURIComponent(pathname.slice("/accounts/".length))}
-      />
-    );
-  } else if (pathname === "/inventory") {
-    content = <InventoryContent />;
-  } else if (pathname === "/inventory/overview") {
-    content = <InventoryContent />;
-  } else if (pathname.startsWith("/inventory/")) {
-    content = <InventoryViewPage tab={pathname.split("/")[2]} />;
-  } else if (pathname === "/suppliers") {
-    content = <SuppliersContent page="all" />;
-  } else if (
-    [
-      "/suppliers/enrolled",
-      "/suppliers/candidate",
-      "/suppliers/rejected",
-      "/suppliers/archive",
-    ].includes(pathname)
-  ) {
-    content = (
-      <SuppliersContent
-        page={
-          pathname.split("/")[2] as
-            | "enrolled"
-            | "candidate"
-            | "rejected"
-            | "archive"
-        }
-      />
-    );
-  } else if (pathname === "/suppliers/schedule") {
-    content = <PickupScheduleView tab="overview" />;
-  } else if (pathname === "/suppliers/schedule/overview") {
-    content = <PickupScheduleView tab="overview" />;
-  } else if (pathname === "/suppliers/schedule/upcoming") {
-    content = <PickupScheduleView tab="upcoming" />;
-  } else if (pathname === "/suppliers/schedule/overdue") {
-    content = <PickupScheduleView tab="overdue" />;
-  } else if (pathname === "/suppliers/schedule/archive") {
-    content = <PickupScheduleView tab="archive" />;
-  } else if (pathname === "/suppliers/tracking") {
-    content = <PickupTrackingView />;
-  } else if (pathname.startsWith("/suppliers/") && pathname.endsWith("/edit")) {
-    content = (
-      <SupplierProfilePage supplierId={pathname.split("/")[2]} openEdit />
-    );
-  } else if (pathname.startsWith("/suppliers/")) {
-    content = <SupplierProfilePage supplierId={pathname.split("/")[2]} />;
-  } else if (pathname === "/reports" || pathname.startsWith("/reports/")) {
-    content = <ReportsContent category={pathname.split("/")[2]} />;
-  } else if (pathname === "/machine") {
-    content = <MachineContent />;
-  } else if (pathname === "/composting") {
-    content = <CompostingContent />;
-  } else {
-    // Unknown sections get the 404 page.
-    content = (
-      <NotFound
-        path={pathname}
-        action={
-          <Button
-            render={<DashboardLink href="/" />}
-            nativeButton={false}
-            className="h-10 px-5"
-          >
-            Back to dashboard
-          </Button>
-        }
-      />
-    );
-  }
-
-  // Role check. The server enforces the same rules on every API call.
-  if (user && !canAccessPath(user, pathname)) content = <AccessDenied />;
-
   return (
     <DashboardLayout>
       <ChunkErrorBoundary>
         <Suspense fallback={<PageSkeleton variant="cards" />}>
-          {content}
+          {user && !canAccessPath(user, pathname) ? (
+            <AccessDenied />
+          ) : (
+            <Routes>
+              <Route
+                index
+                element={<Navigate to="/dashboard/overview" replace />}
+              />
+              <Route path="overview" element={<DashboardContent />} />
+              <Route path="profile" element={<ProfilePage />} />
+              <Route
+                path="accounts"
+                element={
+                  <AccountManagementContent key={pathname} roleFilter="all" />
+                }
+              />
+              <Route
+                path="accounts/superadmin"
+                element={
+                  <AccountManagementContent
+                    key={pathname}
+                    roleFilter="superadmin"
+                  />
+                }
+              />
+              <Route
+                path="accounts/admin"
+                element={
+                  <AccountManagementContent key={pathname} roleFilter="admin" />
+                }
+              />
+              <Route
+                path="accounts/operator"
+                element={
+                  <AccountManagementContent
+                    key={pathname}
+                    roleFilter="operator"
+                  />
+                }
+              />
+              <Route
+                path="accounts/staff"
+                element={
+                  <AccountManagementContent key={pathname} roleFilter="staff" />
+                }
+              />
+              <Route
+                path="accounts/permissions"
+                element={
+                  <AccountManagementContent key={pathname} roleFilter="all" />
+                }
+              />
+              <Route path="accounts/deleted" element={<DeletedAccountsPage />} />
+              <Route
+                path="accounts/:accountId"
+                element={<AccountDetailsRoute />}
+              />
+              <Route path="security" element={<SecurityContent />} />
+              <Route path="security/document" element={<SecurityDocument />} />
+              <Route path="inventory" element={<InventoryContent />} />
+              <Route path="inventory/overview" element={<InventoryContent />} />
+              <Route
+                path="inventory/:tab/*"
+                element={<InventoryTabRoute />}
+              />
+              <Route
+                path="suppliers"
+                element={<SuppliersContent page="all" />}
+              />
+              <Route
+                path="suppliers/enrolled"
+                element={<SuppliersContent page="enrolled" />}
+              />
+              <Route
+                path="suppliers/candidate"
+                element={<SuppliersContent page="candidate" />}
+              />
+              <Route
+                path="suppliers/rejected"
+                element={<SuppliersContent page="rejected" />}
+              />
+              <Route
+                path="suppliers/archive"
+                element={<SuppliersContent page="archive" />}
+              />
+              <Route
+                path="suppliers/schedule"
+                element={<PickupScheduleView tab="overview" />}
+              />
+              <Route
+                path="suppliers/schedule/overview"
+                element={<PickupScheduleView tab="overview" />}
+              />
+              <Route
+                path="suppliers/schedule/upcoming"
+                element={<PickupScheduleView tab="upcoming" />}
+              />
+              <Route
+                path="suppliers/schedule/overdue"
+                element={<PickupScheduleView tab="overdue" />}
+              />
+              <Route
+                path="suppliers/schedule/archive"
+                element={<PickupScheduleView tab="archive" />}
+              />
+              <Route
+                path="suppliers/tracking"
+                element={<PickupTrackingView />}
+              />
+              <Route
+                path="suppliers/:supplierId/edit"
+                element={<SupplierProfileRoute edit />}
+              />
+              <Route
+                path="suppliers/:supplierId"
+                element={<SupplierProfileRoute />}
+              />
+              <Route path="reports" element={<ReportsRoute />} />
+              <Route path="reports/*" element={<ReportsRoute />} />
+              <Route path="machine" element={<MachineContent />} />
+              <Route path="composting" element={<CompostingContent />} />
+              <Route
+                path="*"
+                element={
+                  <NotFound
+                    path={pathname}
+                    action={
+                      <Button
+                        render={<DashboardLink href="/" />}
+                        nativeButton={false}
+                        className="h-10 px-5"
+                      >
+                        Back to dashboard
+                      </Button>
+                    }
+                  />
+                }
+              />
+            </Routes>
+          )}
         </Suspense>
       </ChunkErrorBoundary>
     </DashboardLayout>
   );
+}
+
+function AccountDetailsRoute() {
+  const { accountId = "" } = useParams();
+  return <AccountDetailsPage key={accountId} accountId={accountId} />;
+}
+
+function InventoryTabRoute() {
+  const { tab = "" } = useParams();
+  return <InventoryViewPage tab={tab} />;
+}
+
+function SupplierProfileRoute({ edit = false }: { edit?: boolean }) {
+  const { supplierId = "" } = useParams();
+  return <SupplierProfilePage supplierId={supplierId} openEdit={edit} />;
+}
+
+function ReportsRoute() {
+  const { pathname } = useDashboardNavigation();
+  return <ReportsContent category={pathname.split("/")[2]} />;
 }
 
 export default function AstrixDashboardDemo() {

@@ -656,6 +656,26 @@ test("explicit account permissions override role defaults", () => {
   assert.equal(allowed({ role: "staff", permissions: ["accounts:manage"] }, "accounts:documents"), true);
 });
 
+test("updating account permissions does not invalidate the user's session", async () => {
+  const target = fakeUser({
+    role: "staff",
+    permissions: ["inventory:view"],
+    tokenVersion: 4,
+  });
+  User.findOne = () => query(target);
+
+  const res = fakeRes();
+  await updateAccount(fakeReq({
+    user: { id: "507f1f77bcf86cd799439012", role: "admin" },
+    params: { id: target.id },
+    body: { permissions: ["inventory:view", "inventory:edit"] },
+  }), res);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(target.permissions, ["inventory:view", "inventory:edit"]);
+  assert.equal(target.tokenVersion, 4);
+});
+
 test("only Super Admins pass the permanent shop deletion route guard", async () => {
   const suppliers = (await import("../src/modules/suppliers/supplierRoutes.js")).default;
   const route = suppliers.stack.find(

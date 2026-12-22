@@ -117,7 +117,9 @@ function NavItem({ item }: { item: NavigationItem }) {
   const { isMobile, setOpenMobile } = useSidebar();
   const { user } = useAuth();
   const isActive =
-    item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+    item.href === "/"
+      ? pathname === "/" || pathname === "/overview"
+      : pathname.startsWith(item.href);
 
   // The Accounts tab shows the real number of accounts (admins only, matching the page itself).
   const isAccountsItem = item.href === "/accounts";
