@@ -29,6 +29,7 @@ const { User, toAccountApiJSON } = await import("../src/modules/auth/authModel.j
 const Audit = (await import("../src/modules/audit/auditModel.js")).default;
 const {
   login,
+  forgotPassword,
   resetPassword,
   completeAuthenticatorSetup,
   unlockPermanentlyLockedAccount,
@@ -646,6 +647,107 @@ test("a used reset link cannot be used again", async () => {
   const res = fakeRes();
   await resetPassword(fakeReq({ body: { resetToken: token, newPassword: "Str0ngPassword" } }), res);
   assert.equal(res.statusCode, 400);
+});
+
+test("Admin and Super Admin password reset requires a fresh authenticator code", async () => {
+  const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+  const step = Math.floor(Date.now() / 30_000);
+
+  for (const role of ["admin", "superadmin"]) {
+    const user = fakeUser({
+      role,
+      authenticatorSecret: encryptAuthenticatorSecret(secret),
+      authenticatorLastUsedStep: step - 1,
+    });
+    const emailCode = await issueOtp(user, "reset");
+    User.findOne = () => query(user);
+    User.updateOne = async (_filter, update) => {
+      user.authenticatorLastUsedStep = update.$set.authenticatorLastUsedStep;
+      return { matchedCount: 1 };
+    };
+
+    const emailAttempt = fakeRes();
+    await verifyOtp(
+      fakeReq({
+        body: { email: user.email, code: emailCode, purpose: "reset" },
+      }),
+      emailAttempt,
+    );
+    assert.equal(emailAttempt.statusCode, 400);
+
+    const code = totpCodeAt(secret, step);
+    const verified = fakeRes();
+    await verifyOtp(
+      fakeReq({
+        body: { email: user.email, code, purpose: "reset" },
+      }),
+      verified,
+    );
+    assert.equal(verified.statusCode, 200);
+    assert.equal(jwt.verify(verified.body.resetToken, process.env.JWT_SECRET).purpose, "reset");
+
+    const replay = fakeRes();
+    await verifyOtp(
+      fakeReq({
+        body: { email: user.email, code, purpose: "reset" },
+      }),
+      replay,
+    );
+    assert.equal(replay.statusCode, 400);
+    assert.match(replay.body.message, /already used/i);
+  }
+});
+
+test("Admin password reset requests use authenticator and clear pending email reset codes", async () => {
+  const user = fakeUser({
+    role: "admin",
+    authenticatorSecret: encryptAuthenticatorSecret(
+      "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+    ),
+    otp: { hash: "old-reset-code", purpose: "reset" },
+  });
+  let saved = false;
+  user.save = async () => {
+    saved = true;
+  };
+  User.findOne = () => query(user);
+
+  const res = fakeRes();
+  await forgotPassword(fakeReq({ body: { email: user.email } }), res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.verificationMethod, "authenticator");
+  assert.match(res.body.message, /authenticator app/i);
+  assert.equal(user.otp, undefined);
+  assert.equal(saved, true);
+});
+
+test("Admin without an enrolled authenticator cannot request an email reset code", async () => {
+  const user = fakeUser({ role: "superadmin" });
+  User.findOne = () => query(user);
+
+  const res = fakeRes();
+  await forgotPassword(fakeReq({ body: { email: user.email } }), res);
+
+  assert.equal(res.statusCode, 403);
+  assert.equal(user.otp, undefined);
+});
+
+test("Non-admin password reset still requests an email code", async () => {
+  const user = fakeUser({ role: "staff" });
+  User.findOne = () => query(user);
+  const originalLog = console.log;
+  console.log = () => {};
+  const res = fakeRes();
+  try {
+    await forgotPassword(fakeReq({ body: { email: user.email } }), res);
+  } finally {
+    console.log = originalLog;
+  }
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.verificationMethod, "email");
+  assert.equal(user.otp.purpose, "reset");
 });
 
 /* ── Roles ── */

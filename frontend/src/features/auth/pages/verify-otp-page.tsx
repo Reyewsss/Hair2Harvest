@@ -6,7 +6,11 @@ import Logo from "../../../assets/hair2harvest-logo.svg";
 import { toast } from "sonner";
 import { errorMessage } from "@/lib/api";
 import { authApi } from "../auth-api";
-import type { AuthenticatorSetup, OtpPurpose } from "../auth-api";
+import type {
+  AuthenticatorSetup,
+  OtpPurpose,
+  ResetVerificationMethod,
+} from "../auth-api";
 import { useAuth } from "../context/auth-context";
 import AuthenticatorSetupQr from "../components/authenticator-setup-qr";
 
@@ -17,6 +21,7 @@ type LocationState = {
   email?: string;
   purpose?: VerificationPurpose;
   challengeToken?: string;
+  verificationMethod?: ResetVerificationMethod;
 } | null;
 
 const VerifyOtpPage = () => {
@@ -32,6 +37,7 @@ const VerifyOtpPage = () => {
   const email = state?.email ?? "";
   const purpose = state?.purpose;
   const challengeToken = state?.challengeToken;
+  const usesAuthenticator = state?.verificationMethod === "authenticator";
 
   const [otp, setOtp] = useState("");
   const [setup, setSetup] = useState<AuthenticatorSetup | null>(null);
@@ -87,7 +93,7 @@ const VerifyOtpPage = () => {
   };
 
   const handleResend = async () => {
-    if (purpose === "authenticator" || setup) return;
+    if (purpose === "authenticator" || usesAuthenticator || setup) return;
     setError("");
     try {
       await authApi.resendOtp(email, purpose);
@@ -112,7 +118,9 @@ const VerifyOtpPage = () => {
               ? "Set up your authenticator app"
               : purpose === "authenticator"
                 ? "Open your authenticator app"
-                : "Check your email"}
+                : usesAuthenticator
+                  ? "Open your authenticator app"
+                  : "Check your email"}
           </h1>
           <p className="text-[13px] text-gray-500 mt-2">
             {setup ? (
@@ -122,6 +130,8 @@ const VerifyOtpPage = () => {
               </>
             ) : purpose === "authenticator" ? (
               "Enter the current 6-digit code for Hair2Harvest. Codes refresh every 30 seconds; if you just used this code, wait for the next one."
+            ) : usesAuthenticator ? (
+              "Enter the current 6-digit code from your authenticator app. No code will be sent by email."
             ) : (
               <>
                 We sent a 6-digit code to{" "}
@@ -140,7 +150,7 @@ const VerifyOtpPage = () => {
               htmlFor="otp"
               className="block mb-2 text-[13px] font-medium text-[#41431B] text-center"
             >
-              {purpose === "authenticator" || setup
+              {purpose === "authenticator" || usesAuthenticator || setup
                 ? "Authenticator code"
                 : "Enter Verification Code"}
             </label>
@@ -183,7 +193,7 @@ const VerifyOtpPage = () => {
           </button>
 
           <div className="flex justify-between items-center mt-5 text-[13px]">
-            {purpose !== "authenticator" && !setup ? (
+            {purpose !== "authenticator" && !usesAuthenticator && !setup ? (
               <button
                 type="button"
                 onClick={handleResend}

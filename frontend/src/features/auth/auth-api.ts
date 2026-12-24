@@ -30,6 +30,7 @@ export interface ActivityEntry {
 }
 
 export type OtpPurpose = "login" | "reset";
+export type ResetVerificationMethod = "email" | "authenticator";
 
 export type AuthenticatorSetup = {
   authenticatorSetupRequired: true;
@@ -65,7 +66,11 @@ export const authApi = {
   verifyResetOtp: (email: string, code: string) =>
     api<{ resetToken: string }>("/auth/verify-otp", { body: { email, code, purpose: "reset" } }),
   resendOtp: (email: string, purpose: OtpPurpose) => api<{ message: string }>("/auth/resend-otp", { body: { email, purpose } }),
-  forgotPassword: (email: string) => api<{ message: string }>("/auth/forgot-password", { body: { email } }),
+  forgotPassword: (email: string) =>
+    api<{ message: string; verificationMethod: ResetVerificationMethod }>(
+      "/auth/forgot-password",
+      { body: { email } },
+    ),
   resetPassword: (resetToken: string, newPassword: string) =>
     api<{ message: string }>("/auth/reset-password", { body: { resetToken, newPassword } }),
   logout: () => api<{ message: string }>("/auth/logout", { method: "POST", body: {} }),

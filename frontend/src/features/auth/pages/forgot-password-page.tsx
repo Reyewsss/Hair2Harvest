@@ -23,10 +23,14 @@ const ForgotPasswordPage = () => {
     setEmailError("");
     setIsSubmitted(true);
     try {
-      await authApi.forgotPassword(email.trim());
-      toast.success("A code has been sent to your email.");
+      const { message, verificationMethod } = await authApi.forgotPassword(email.trim());
+      toast.success(message);
       navigate("/verify-otp", {
-        state: { email: email.trim().toLowerCase(), purpose: "reset" },
+        state: {
+          email: email.trim().toLowerCase(),
+          purpose: "reset",
+          verificationMethod,
+        },
       });
     } catch (err) {
       if (err instanceof ApiError && [400, 403, 404].includes(err.status)) {
@@ -51,8 +55,8 @@ const ForgotPasswordPage = () => {
             Reset Password
           </h1>
           <p className="text-[13px] text-gray-500 mt-2">
-            Enter your email address and we'll send you a code to reset your
-            password.
+            Enter your email address. Admins and Super Admins verify with their
+            authenticator app; other accounts receive an email code.
           </p>
         </div>
 

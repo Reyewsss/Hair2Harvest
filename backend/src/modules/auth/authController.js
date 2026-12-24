@@ -377,8 +377,47 @@ export const verifyOtp = async (req, res) => {
   }
 
   const user = await User.findOne({ email }).select(
-    "+otp +authenticatorSecret",
+    "+otp +authenticatorSecret +authenticatorLastUsedStep",
   );
+  if (purpose === "reset" && AUTHENTICATOR_ROLES.has(user?.role)) {
+    const submittedStep = user.authenticatorSecret
+      ? matchingAuthenticatorStep(
+          decryptAuthenticatorSecret(user.authenticatorSecret),
+          code,
+        )
+      : null;
+    const alreadyUsed =
+      submittedStep !== null &&
+      Number.isInteger(user.authenticatorLastUsedStep) &&
+      submittedStep <= user.authenticatorLastUsedStep;
+    const valid =
+      user.isActive &&
+      !user.permanentlyLocked &&
+      submittedStep !== null &&
+      !alreadyUsed &&
+      (await consumeAuthenticatorCode(user, user.authenticatorSecret, code));
+
+    if (!valid) {
+      await recordAudit({
+        req,
+        actor: { name: user.name, _id: user._id },
+        action: "authenticator-failed",
+        module: "auth",
+        item: user.email,
+        remarks: alreadyUsed
+          ? "Previously used authenticator code for password reset"
+          : "Invalid authenticator code for password reset",
+      });
+      return res.status(400).json({
+        message: alreadyUsed
+          ? "That authenticator code was already used. Wait for the next 30-second code and try again."
+          : "That authenticator code is invalid or the account cannot reset its password.",
+      });
+    }
+
+    return res.json({ resetToken: signResetToken(user) });
+  }
+
   const valid =
     user?.isActive &&
     !user.permanentlyLocked &&
@@ -701,7 +740,11 @@ export const resendOtp = async (req, res) => {
   const purpose = req.body?.purpose;
   if (PURPOSES.includes(purpose)) {
     const user = await User.findOne({ email }).select("+otp");
-    if (user?.isActive && user.otp?.purpose === purpose) {
+    if (
+      user?.isActive &&
+      user.otp?.purpose === purpose &&
+      !(purpose === "reset" && AUTHENTICATOR_ROLES.has(user.role))
+    ) {
       await sendCode(user, purpose);
       await recordAudit({
         req,
@@ -726,7 +769,9 @@ export const forgotPassword = async (req, res) => {
     return res.status(400).json({ message: "Enter a valid email address." });
   }
 
-  const user = await User.findOne({ email }).select("+otp");
+  const user = await User.findOne({ email }).select(
+    "+otp +authenticatorSecret",
+  );
   if (!user) {
     return res.status(404).json({ message: "Invalid email." });
   }
@@ -736,16 +781,38 @@ export const forgotPassword = async (req, res) => {
     });
   }
 
-  await sendCode(user, "reset");
+  if (AUTHENTICATOR_ROLES.has(user.role)) {
+    if (!user.authenticatorSecret) {
+      return res.status(403).json({
+        message:
+          "Set up an authenticator app before resetting your password. Sign in to complete setup or contact an administrator.",
+      });
+    }
+    if (user.otp?.purpose === "reset") {
+      user.otp = undefined;
+      await user.save();
+    }
+  } else {
+    await sendCode(user, "reset");
+  }
   await recordAudit({
     req,
     actor: { name: user.name, _id: user._id },
     action: "password-reset-requested",
     module: "auth",
     item: user.email,
-    remarks: "Password reset OTP requested",
+    remarks: AUTHENTICATOR_ROLES.has(user.role)
+      ? "Password reset authenticator verification requested"
+      : "Password reset OTP requested",
   });
-  res.json({ message: "A code has been sent to your email." });
+  res.json({
+    message: AUTHENTICATOR_ROLES.has(user.role)
+      ? "Enter the code from your authenticator app."
+      : "A code has been sent to your email.",
+    verificationMethod: AUTHENTICATOR_ROLES.has(user.role)
+      ? "authenticator"
+      : "email",
+  });
 };
 
 /** POST /auth/reset-password — this is where the password actually changes */
